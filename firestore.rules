@@ -1,0 +1,343 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 1 / Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // === Global Hardened Primitives ===
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateKey(dateKey) {
+      return dateKey is string && dateKey.size() == 10 && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'mozart51424@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidAlertPrefs(prefs) {
+      return prefs is map
+        && prefs.keys().hasAll(['aqi150', 'morning08', 'windDrop'])
+        && prefs.keys().hasOnly(['aqi150', 'morning08', 'windDrop'])
+        && prefs.aqi150 is bool
+        && prefs.morning08 is bool
+        && prefs.windDrop is bool;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'medicalConditions',
+          'savedStationIds',
+          'colorTheme',
+          'alertPrefs',
+          'selectedStationId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'medicalConditions',
+          'savedStationIds',
+          'colorTheme',
+          'alertPrefs',
+          'selectedStationId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() <= 100
+        && data.medicalConditions is list
+        && data.medicalConditions.size() >= 1
+        && data.medicalConditions.size() <= 7
+        && data.medicalConditions[0] is string
+        && data.medicalConditions[0].size() <= 32
+        && data.medicalConditions.hasOnly([
+          'none',
+          'asthma',
+          'heart',
+          'respiratory',
+          'allergy',
+          'pregnancy',
+          'sensitive_family'
+        ])
+        && data.savedStationIds is list
+        && data.savedStationIds.size() <= 25
+        && (data.savedStationIds.size() == 0 || (data.savedStationIds[0] is string && data.savedStationIds[0].size() <= 80))
+        && data.colorTheme is string
+        && data.colorTheme.size() <= 20
+        && (data.colorTheme == 'original' || data.colorTheme == 'dark')
+        && isValidAlertPrefs(data.alertPrefs)
+        && data.selectedStationId is string
+        && data.selectedStationId.size() >= 1
+        && data.selectedStationId.size() <= 80
+        && data.selectedStationId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyHealthLog(data) {
+      return data.keys().hasAll([
+          'uid',
+          'dateKey',
+          'checkedProtection',
+          'selectedSymptoms',
+          'outdoorMins',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'dateKey',
+          'checkedProtection',
+          'selectedSymptoms',
+          'outdoorMins',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == request.auth.uid
+        && isValidDateKey(data.dateKey)
+        && data.checkedProtection is list
+        && data.checkedProtection.size() <= 5
+        && data.checkedProtection.hasOnly(['mask', 'purifier', 'windows'])
+        && data.selectedSymptoms is list
+        && data.selectedSymptoms.size() >= 1
+        && data.selectedSymptoms.size() <= 6
+        && data.selectedSymptoms[0] is string
+        && data.selectedSymptoms[0].size() <= 40
+        && data.outdoorMins is number
+        && data.outdoorMins >= 0
+        && data.outdoorMins <= 1440
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAirCache(data) {
+      return data.keys().hasAll(['stations', 'avgAqi', 'level', 'updatedAt'])
+        && data.keys().hasOnly(['stations', 'avgAqi', 'level', 'updatedAt'])
+        && data.stations is list
+        && data.stations.size() <= 100
+        && (data.stations.size() == 0 || data.stations[0] is map)
+        && data.avgAqi is number
+        && data.avgAqi >= 0
+        && data.avgAqi <= 1000
+        && data.level is string
+        && data.level.size() >= 1
+        && data.level.size() <= 60
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidReading(data) {
+      return data.keys().hasAll(['avgAqi', 'level', 'stationCount', 'at'])
+        && data.keys().hasOnly(['avgAqi', 'level', 'stationCount', 'at'])
+        && data.avgAqi is number
+        && data.avgAqi >= 0
+        && data.avgAqi <= 1000
+        && data.level is string
+        && data.level.size() >= 1
+        && data.level.size() <= 60
+        && data.stationCount is number
+        && data.stationCount >= 0
+        && data.stationCount <= 200
+        && data.at is timestamp;
+    }
+
+    function isValidInsight(data) {
+      return data.keys().hasAll(['text', 'level', 'createdAt'])
+        && data.keys().hasOnly(['text', 'level', 'createdAt'])
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 500
+        && data.level is string
+        && data.level.size() >= 1
+        && data.level.size() <= 60
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAd(data) {
+      return data.keys().hasAll(['title', 'active', 'views', 'clicks'])
+        && data.keys().hasOnly(['title', 'body', 'url', 'active', 'views', 'clicks', 'createdAt', 'updatedAt'])
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && (!('body' in data) || (data.body is string && data.body.size() <= 400))
+        && (!('url' in data) || (data.url is string && data.url.size() <= 300))
+        && data.active is bool
+        && data.views is number
+        && data.views >= 0
+        && data.clicks is number
+        && data.clicks >= 0;
+    }
+
+    // === Admin Registry (read-only self lookup) ===
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isVerifiedUser() && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+
+    // === Private User Preferences & Health Profile ===
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && request.auth.uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && request.auth.uid == userId
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'medicalConditions',
+          'savedStationIds',
+          'colorTheme',
+          'alertPrefs',
+          'selectedStationId',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      // === Private Daily Protection Checklist & Symptom Log Subcollection ===
+      match /dailyLogs/{dateKey} {
+        allow get: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
+          && request.auth.uid == userId
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow list: if isVerifiedUser()
+          && isValidId(userId)
+          && request.auth.uid == userId
+          && resource.data.uid == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
+          && isValidDailyHealthLog(incoming())
+          && request.auth.uid == userId
+          && incoming().dateKey == dateKey
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
+          && isValidDailyHealthLog(incoming())
+          && request.auth.uid == userId
+          && incoming().uid == existing().uid
+          && incoming().dateKey == existing().dateKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'checkedProtection',
+            'selectedSymptoms',
+            'outdoorMins',
+            'updatedAt'
+          ])
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidDateKey(dateKey)
+          && request.auth.uid == userId
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+    }
+
+    // === Public Cached Air Quality Snapshot (api/air.js) ===
+    match /cache/{cacheId} {
+      allow get: if isValidId(cacheId);
+      allow list: if true;
+      allow create: if isValidId(cacheId)
+        && isValidAirCache(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(cacheId)
+        && isValidAirCache(incoming())
+        && incoming().updatedAt == request.time
+        && request.time > existing().updatedAt + duration.value(5, 'm');
+      allow delete: if false;
+    }
+
+    // === Append-Only Historical Citywide AQI Readings (24h Chart) ===
+    match /readings/{readingId} {
+      allow get: if isValidId(readingId);
+      allow list: if true;
+      allow create: if isValidId(readingId)
+        && isValidReading(incoming())
+        && incoming().at == request.time;
+      allow update, delete: if false;
+    }
+
+    // === Append-Only AI Air Quality Insights ===
+    match /insights/{insightId} {
+      allow get: if isValidId(insightId);
+      allow list: if true;
+      allow create: if isValidId(insightId)
+        && isValidInsight(incoming())
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // === Admin-Managed Ads with Atomic +1 Counters ===
+    match /ads/{adId} {
+      allow get: if isValidId(adId) && (existing().active == true || isAdmin());
+      allow list: if existing().active == true || isAdmin();
+      allow create: if isValidId(adId)
+        && isAdmin()
+        && isValidAd(incoming())
+        && incoming().views == 0
+        && incoming().clicks == 0;
+      allow update: if isValidId(adId)
+        && isValidAd(incoming())
+        && (
+          (isAdmin() && !incoming().diff(existing()).affectedKeys().hasAny(['views', 'clicks']))
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['views'])
+              && incoming().views == existing().views + 1)
+          || (incoming().diff(existing()).affectedKeys().hasOnly(['clicks'])
+              && incoming().clicks == existing().clicks + 1)
+        );
+      allow delete: if false;
+    }
+  }
+}

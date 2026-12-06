@@ -1,0 +1,2260 @@
+export type TabId = 'today' | 'map' | 'weather' | 'advice' | 'ai';
+
+export type ColorThemeId = 'original' | 'dark';
+
+export interface ColorThemeOption {
+  id: ColorThemeId;
+  name: string;
+  swatchHex: string;
+  accentHex: string;
+  isDark: boolean;
+}
+
+export const COLOR_THEMES: ColorThemeOption[] = [
+  {
+    id: 'original',
+    name: 'Цагаан Неон (Light)',
+    swatchHex: '#f8fafc',
+    accentHex: '#00e5ff',
+    isDark: false,
+  },
+  {
+    id: 'dark',
+    name: 'Неон (Харанхуй)',
+    swatchHex: '#0f131d',
+    accentHex: '#00f0ff',
+    isDark: true,
+  },
+];
+
+export type MedicalConditionId =
+  | 'none'
+  | 'asthma'
+  | 'heart'
+  | 'respiratory'
+  | 'allergy'
+  | 'pregnancy'
+  | 'sensitive_family';
+
+export interface MedicalConditionOption {
+  id: MedicalConditionId;
+  label: string;
+  description: string;
+  safeLimit: number;
+  dangerLimit: number;
+}
+
+export const MEDICAL_CONDITIONS: MedicalConditionOption[] = [
+  {
+    id: 'none',
+    label: 'Онцгой эмгэггүй (Энгийн)',
+    description: 'Стандарт агаарын чанарын үнэлгээ ба зөвлөгөө авах',
+    safeLimit: 100,
+    dangerLimit: 150,
+  },
+  {
+    id: 'asthma',
+    label: 'Астма / Багтраа',
+    description: 'PM2.5 болон хүйтэн агаарын цочролд маш мэдрэг тул хатуу хязгаараар үнэлнэ',
+    safeLimit: 60,
+    dangerLimit: 100,
+  },
+  {
+    id: 'heart',
+    label: 'Зүрх судасны өвчин',
+    description: 'Нарийн тоосонцор цусны даралт, зүрхний ачаалалд нөлөөлөх эрсдэлийг тооцно',
+    safeLimit: 70,
+    dangerLimit: 115,
+  },
+  {
+    id: 'respiratory',
+    label: 'Амьсгалын замын архаг өвчин (Бронхит)',
+    description: 'Уушги болон гуурсан хоолойн цочролоос сэргийлэх горим',
+    safeLimit: 65,
+    dangerLimit: 105,
+  },
+  {
+    id: 'allergy',
+    label: 'Тоос болон утааны харшил',
+    description: 'Салхитай болон тоосонцор ихтэй бүсийн анхааруулгыг чангаруулна',
+    safeLimit: 75,
+    dangerLimit: 120,
+  },
+  {
+    id: 'pregnancy',
+    label: 'Жирэмсэн эх',
+    description: 'Эх болон ургийн аюулгүй байдлыг нэн тэргүүнд тавьсан зөвлөгөө',
+    safeLimit: 65,
+    dangerLimit: 105,
+  },
+  {
+    id: 'sensitive_family',
+    label: 'Бага насны хүүхэд эсвэл ахмад настай хамт',
+    description: 'Гэр бүлийн эмзэг гишүүдийн хамт гадуур зорчих үнэлгээ',
+    safeLimit: 75,
+    dangerLimit: 115,
+  },
+];
+
+export type PlaceCategory = 'crowded' | 'duureg' | 'area';
+export type CrowdLevel = 'Маш их' | 'Их' | 'Дунд' | 'Бага';
+
+export interface HourlyPoint {
+  hour: string;
+  aqi: number;
+  pm25: number;
+  temp: number;
+  wind: number;
+}
+
+export interface DailyForecast {
+  day: string;
+  condition: string;
+  high: number;
+  low: number;
+  wind: number;
+  expectedAqi: number;
+}
+
+export interface StationPollutants {
+  pm25: number;
+  pm10: number;
+  no2: number;
+  so2: number;
+  co: number;
+  o3: number;
+}
+
+export interface Station {
+  id: string;
+  name: string;
+  fullDistrict: string;
+  category: PlaceCategory;
+  crowdLevel: CrowdLevel;
+  crowdScore: number;
+  placeSummary: string;
+  aqi: number;
+  pm25: number;
+  pollutants?: StationPollutants;
+  temp: number;
+  feelsLike: number;
+  wind: number;
+  windDir: string;
+  humidity: number;
+  pressure: number;
+  visibilityKm: number;
+  weatherCondition: string;
+  updatedAt: string;
+  desktopPos: { top: number; left: number };
+  mobilePos: { top: number; left: number };
+  hourlyOffset: number;
+  aliases: string[];
+  isOuterDistrict?: boolean;
+  isPredicted?: boolean;
+  predictedSources?: Array<{ name: string; aqi: number; weightPct: number }>;
+  sourceNote?: string;
+  liveHourly?: HourlyPoint[];
+  liveWeekly?: DailyForecast[];
+}
+
+export type AqiTierId =
+  | 'good'
+  | 'moderate'
+  | 'sensitive'
+  | 'unhealthy'
+  | 'very_unhealthy'
+  | 'hazardous';
+
+export interface AqiTierInfo {
+  id: AqiTierId;
+  shortLabel: string;
+  fullLabel: string;
+  pinBgClass: string;
+  pinTextClass: string;
+  neonPinClass: string;
+  dotColorHex: string;
+  neonTextClass: string;
+  neonCardBorderClass: string;
+  badgeClass: string;
+  canvasGradientClass: string;
+  headerTextClass: string;
+  subHeaderTextClass: string;
+}
+
+export const STATIONS: Station[] = [
+  // === ALL 9 DISTRICTS (ДҮҮРГҮҮД) ===
+  {
+    id: 'sukhbaatar_duureg',
+    name: 'Сүхбаатар дүүрэг',
+    fullDistrict: 'Төв дүүрэг · Сүхбаатар',
+    category: 'duureg',
+    crowdLevel: 'Их',
+    crowdScore: 4.3,
+    placeSummary: 'Төв дүүргийн станц — хотын төв болон хойд гэр хорооллын зааг.',
+    aqi: 168,
+    pm25: 88,
+    temp: -14,
+    feelsLike: -19,
+    wind: 2,
+    windDir: 'БХ',
+    humidity: 68,
+    pressure: 1028,
+    visibilityKm: 3.2,
+    weatherCondition: 'Утаатай, хүйтэн',
+    updatedAt: '14:30',
+    desktopPos: { top: 38, left: 51 },
+    mobilePos: { top: 34, left: 50 },
+    hourlyOffset: 4,
+    aliases: ['sukhbaatar duureg', 'suhbaatar duureg', 'suhbaatar', 'sbd', 'сбд'],
+  },
+  {
+    id: 'bayanzurkh_duureg',
+    name: 'Баянзүрх дүүрэг',
+    fullDistrict: 'Зүүн дүүрэг · Баянзүрх',
+    category: 'duureg',
+    crowdLevel: 'Маш их',
+    crowdScore: 4.4,
+    placeSummary: 'Хүн ам хамгийн олонтой дүүрэг, төв зам болон зүүн захын бүс.',
+    aqi: 158,
+    pm25: 79,
+    temp: -14,
+    feelsLike: -19,
+    wind: 2,
+    windDir: 'Б',
+    humidity: 67,
+    pressure: 1028,
+    visibilityKm: 3.1,
+    weatherCondition: 'Бага зэргийн утаатай',
+    updatedAt: '14:30',
+    desktopPos: { top: 48, left: 62 },
+    mobilePos: { top: 46, left: 68 },
+    hourlyOffset: 3,
+    aliases: ['bayanzurkh duureg', 'bayanzurh duureg', 'bayanzurkh', 'bayanzurh', 'bzd', 'бзд'],
+  },
+  {
+    id: 'bayangol_duureg',
+    name: 'Баянгол дүүрэг',
+    fullDistrict: 'Баруун төв · Баянгол (Модны 2)',
+    category: 'duureg',
+    crowdLevel: 'Их',
+    crowdScore: 4.2,
+    placeSummary: 'Орон сууц, үйлчилгээ нягтаршсан баруун төвийн дүүрэг.',
+    aqi: 174,
+    pm25: 92,
+    temp: -15,
+    feelsLike: -20,
+    wind: 1,
+    windDir: 'БХ',
+    humidity: 69,
+    pressure: 1029,
+    visibilityKm: 2.7,
+    weatherCondition: 'Утаатай',
+    updatedAt: '14:30',
+    desktopPos: { top: 48, left: 34 },
+    mobilePos: { top: 47, left: 26 },
+    hourlyOffset: 6,
+    aliases: ['bayangol duureg', 'bayangol', 'bgd', 'бгд', 'modnii 2', 'модны 2', 'khoroolol', 'хороолол'],
+  },
+  {
+    id: 'chingeltei_duureg',
+    name: 'Чингэлтэй дүүрэг',
+    fullDistrict: 'Хойд төв · Чингэлтэй (Хайлааст)',
+    category: 'duureg',
+    crowdLevel: 'Их',
+    crowdScore: 3.9,
+    placeSummary: 'Хойд уулын бэл ба төвийн хэсгийг хамарсан дүүрэг.',
+    aqi: 186,
+    pm25: 106,
+    temp: -15,
+    feelsLike: -20,
+    wind: 1,
+    windDir: 'Х',
+    humidity: 71,
+    pressure: 1029,
+    visibilityKm: 2.2,
+    weatherCondition: 'Өтгөвтөр утаатай',
+    updatedAt: '14:30',
+    desktopPos: { top: 27, left: 46 },
+    mobilePos: { top: 22, left: 45 },
+    hourlyOffset: 9,
+    aliases: ['chingeltei duureg', 'chingeltei', 'chd', 'чд', 'khailaast', 'hailaast', 'хайлааст'],
+  },
+  {
+    id: 'songinokhairkhan_duureg',
+    name: 'Сонгинохайрхан дүүрэг',
+    fullDistrict: 'Баруун дүүрэг · Баянхошуу',
+    category: 'duureg',
+    crowdLevel: 'Их',
+    crowdScore: 3.5,
+    placeSummary: 'Баруун болон хойд гэр хорооллын томоохон дүүрэг, утааны ачаалал өндөр.',
+    aqi: 210,
+    pm25: 132,
+    temp: -16,
+    feelsLike: -21,
+    wind: 1,
+    windDir: 'Х',
+    humidity: 74,
+    pressure: 1030,
+    visibilityKm: 1.8,
+    weatherCondition: 'Өтгөн утаатай',
+    updatedAt: '14:30',
+    desktopPos: { top: 22, left: 26 },
+    mobilePos: { top: 18, left: 22 },
+    hourlyOffset: 16,
+    aliases: [
+      'songinokhairkhan duureg',
+      'songinohairhan duureg',
+      'songinokhairkhan',
+      'songinohairhan',
+      'songino khairkhan',
+      'songino hairhan',
+      'shd',
+      'схд',
+      'bayankhoshuu',
+      'bayanhoshuu',
+      'баянхошуу',
+    ],
+  },
+  {
+    id: 'khan_uul_duureg',
+    name: 'Хан-Уул дүүрэг',
+    fullDistrict: 'Өмнөд дүүрэг · Нисэх / Яармаг',
+    category: 'duureg',
+    crowdLevel: 'Дунд',
+    crowdScore: 4.6,
+    placeSummary: 'Туул голын урд хөндий, салхины урсгал сайтай цэвэрхэн дүүрэг.',
+    aqi: 44,
+    pm25: 14,
+    temp: -13,
+    feelsLike: -18,
+    wind: 4,
+    windDir: 'БХ',
+    humidity: 56,
+    pressure: 1025,
+    visibilityKm: 11.5,
+    weatherCondition: 'Цэлмэг, салхитай',
+    updatedAt: '14:30',
+    desktopPos: { top: 71, left: 32 },
+    mobilePos: { top: 68, left: 28 },
+    hourlyOffset: -9,
+    aliases: ['khan-uul duureg', 'han-uul', 'han uul', 'khan uul', 'hud', 'худ'],
+  },
+  {
+    id: 'nalaikh_duureg',
+    name: 'Налайх дүүрэг',
+    fullDistrict: 'Зүүн өмнөд алслагдсан дүүрэг',
+    category: 'duureg',
+    crowdLevel: 'Дунд',
+    crowdScore: 4.1,
+    placeSummary: 'Улаанбаатараас зүүн өмнө зүгт орших дагуул дүүрэг.',
+    aqi: 78,
+    pm25: 27,
+    temp: -15,
+    feelsLike: -21,
+    wind: 3,
+    windDir: 'БХ',
+    humidity: 60,
+    pressure: 1027,
+    visibilityKm: 8.0,
+    weatherCondition: 'Цэлмэг, жихүүн',
+    updatedAt: '14:30',
+    desktopPos: { top: 82, left: 93 },
+    mobilePos: { top: 85, left: 90 },
+    hourlyOffset: -5,
+    aliases: ['nalaikh duureg', 'nalaih duureg', 'nalaikh', 'nalaih', 'nd'],
+    isOuterDistrict: true,
+  },
+  {
+    id: 'baganuur_duureg',
+    name: 'Багануур дүүрэг',
+    fullDistrict: 'Зүүн алслагдсан дүүрэг',
+    category: 'duureg',
+    crowdLevel: 'Бага',
+    crowdScore: 4.4,
+    placeSummary: 'Хэрлэн голын сав дагуух зүүн алслагдсан дүүрэг, агаар харьцангуй цэвэр.',
+    aqi: 54,
+    pm25: 17,
+    temp: -17,
+    feelsLike: -23,
+    wind: 3,
+    windDir: 'ЗХ',
+    humidity: 57,
+    pressure: 1026,
+    visibilityKm: 10.5,
+    weatherCondition: 'Нартай, цэлмэг',
+    updatedAt: '14:30',
+    desktopPos: { top: 56, left: 95 },
+    mobilePos: { top: 62, left: 92 },
+    hourlyOffset: -7,
+    aliases: ['baganuur duureg', 'baganuur', 'baganur'],
+    isOuterDistrict: true,
+  },
+  {
+    id: 'bagakhangai_duureg',
+    name: 'Багахангай дүүрэг',
+    fullDistrict: 'Өмнөд алслагдсан дүүрэг',
+    category: 'duureg',
+    crowdLevel: 'Бага',
+    crowdScore: 4.8,
+    placeSummary: 'Тал хээрийн бүсийн цэвэр агаартай алслагдсан дүүрэг.',
+    aqi: 34,
+    pm25: 9,
+    temp: -16,
+    feelsLike: -22,
+    wind: 4,
+    windDir: 'БХ',
+    humidity: 52,
+    pressure: 1026,
+    visibilityKm: 14.0,
+    weatherCondition: 'Тунгалаг цэлмэг',
+    updatedAt: '14:30',
+    desktopPos: { top: 90, left: 86 },
+    mobilePos: { top: 90, left: 82 },
+    hourlyOffset: -13,
+    aliases: ['bagakhangai duureg', 'bagahangai duureg', 'bagakhangai', 'bagahangai', 'baga hangai'],
+    isOuterDistrict: true,
+  },
+
+  // === FAMOUS CROWDED PLACES ===
+  {
+    id: 'sukhbaatar_square',
+    name: 'Сүхбаатарын талбай',
+    fullDistrict: 'Төв хэсэг · Сүхбаатар дүүрэг',
+    category: 'crowded',
+    crowdLevel: 'Маш их',
+    crowdScore: 4.8,
+    placeSummary: 'Хотын төв талбай, явган зорчигч ба замын хөдөлгөөн өндөр.',
+    aqi: 148,
+    pm25: 68,
+    temp: -14,
+    feelsLike: -19,
+    wind: 2,
+    windDir: 'БХ',
+    humidity: 66,
+    pressure: 1028,
+    visibilityKm: 3.6,
+    weatherCondition: 'Утаатай, цэлмэг',
+    updatedAt: '14:30',
+    desktopPos: { top: 47, left: 50 },
+    mobilePos: { top: 44, left: 49 },
+    hourlyOffset: 0,
+    aliases: ['talbai', 'chinggis square', 'sukhbaatar square', 'suhbaatariin talbai'],
+  },
+  {
+    id: 'uid_department_store',
+    name: 'Улсын Их Дэлгүүр',
+    fullDistrict: 'Энхтайваны өргөн чөлөө · Чингэлтэй',
+    category: 'crowded',
+    crowdLevel: 'Маш их',
+    crowdScore: 4.9,
+    placeSummary: 'Худалдаа үйлчилгээ, явган гудамжны хамгийн хөл хөдөлгөөнтэй бүс.',
+    aqi: 156,
+    pm25: 74,
+    temp: -14,
+    feelsLike: -18,
+    wind: 2,
+    windDir: 'Б',
+    humidity: 67,
+    pressure: 1028,
+    visibilityKm: 3.3,
+    weatherCondition: 'Бага зэргийн манантай',
+    updatedAt: '14:30',
+    desktopPos: { top: 47, left: 43 },
+    mobilePos: { top: 45, left: 37 },
+    hourlyOffset: 5,
+    aliases: ['uid', 'ih delguur', 'ikh delguur', 'state department store', 'уид'],
+  },
+  {
+    id: 'narantuul',
+    name: 'Нарантуул зах',
+    fullDistrict: 'Баянзүрх дүүрэг · Зүүн бүс',
+    category: 'crowded',
+    crowdLevel: 'Маш их',
+    crowdScore: 5.0,
+    placeSummary: 'Ил задгай худалдааны төв, утаа ба тоосонцор хуримтлагдах хандлагатай.',
+    aqi: 178,
+    pm25: 96,
+    temp: -15,
+    feelsLike: -20,
+    wind: 1,
+    windDir: 'ЗХ',
+    humidity: 70,
+    pressure: 1029,
+    visibilityKm: 2.5,
+    weatherCondition: 'Салхигүй, бүрхэг',
+    updatedAt: '14:30',
+    desktopPos: { top: 53, left: 66 },
+    mobilePos: { top: 51, left: 74 },
+    hourlyOffset: 10,
+    aliases: ['narantuul', 'zah', 'zakh', 'black market'],
+  },
+  {
+    id: 'shangrila_park',
+    name: 'Шангри-Ла · Хүүхдийн парк',
+    fullDistrict: 'Сүхбаатар дүүрэг · Олимпын гудамж',
+    category: 'crowded',
+    crowdLevel: 'Их',
+    crowdScore: 4.4,
+    placeSummary: 'Бизнес, үйлчилгээний төв болон амралтын хүрээлэн орчим.',
+    aqi: 134,
+    pm25: 56,
+    temp: -13,
+    feelsLike: -18,
+    wind: 2,
+    windDir: 'БХ',
+    humidity: 64,
+    pressure: 1027,
+    visibilityKm: 4.1,
+    weatherCondition: 'Сийрэг үүлтэй',
+    updatedAt: '14:30',
+    desktopPos: { top: 54, left: 53 },
+    mobilePos: { top: 54, left: 56 },
+    hourlyOffset: -4,
+    aliases: ['shangri la', 'shangrila', 'park', 'huuhdiin park', 'khuukhdiin park'],
+  },
+  {
+    id: 'gandan',
+    name: 'Гандантэгчэнлин хийд',
+    fullDistrict: 'Баянгол дүүрэг · Гандан',
+    category: 'crowded',
+    crowdLevel: 'Дунд',
+    crowdScore: 4.1,
+    placeSummary: 'Жуулчид болон иргэдийн зорин очдог түүхэн соёлын бүс.',
+    aqi: 184,
+    pm25: 104,
+    temp: -15,
+    feelsLike: -19,
+    wind: 1,
+    windDir: 'Х',
+    humidity: 71,
+    pressure: 1029,
+    visibilityKm: 2.3,
+    weatherCondition: 'Утаатай, тогтуун',
+    updatedAt: '14:30',
+    desktopPos: { top: 41, left: 37 },
+    mobilePos: { top: 37, left: 28 },
+    hourlyOffset: 8,
+    aliases: ['gandan', 'gandantegchinlen', 'hiid', 'khiid'],
+  },
+  {
+    id: 'national_park',
+    name: 'Үндэсний цэцэрлэгт хүрээлэн',
+    fullDistrict: 'Баянзүрх · Туул голын эрэг',
+    category: 'crowded',
+    crowdLevel: 'Их',
+    crowdScore: 4.6,
+    placeSummary: 'Туул голын хөндий дагуух алхалт, хүүхэд салхилуулах нээлттэй бүс.',
+    aqi: 68,
+    pm25: 22,
+    temp: -13,
+    feelsLike: -18,
+    wind: 3,
+    windDir: 'Б',
+    humidity: 60,
+    pressure: 1027,
+    visibilityKm: 7.4,
+    weatherCondition: 'Цэлмэг, сэвшээ салхитай',
+    updatedAt: '14:30',
+    desktopPos: { top: 62, left: 62 },
+    mobilePos: { top: 69, left: 66 },
+    hourlyOffset: -8,
+    aliases: [
+      'undesnii tsetserlegt hureelen',
+      'tsetserlegt hureelen',
+      'national park',
+      'tsetserleg',
+    ],
+  },
+  {
+    id: 'zaisan_hill',
+    name: 'Зайсан толгой',
+    fullDistrict: 'Хан-Уул дүүрэг · Зайсан',
+    category: 'crowded',
+    crowdLevel: 'Дунд',
+    crowdScore: 4.7,
+    placeSummary: 'Уулын бэл, өндөрлөг цэг учир хотын төвөөс агаар цэвэр.',
+    aqi: 38,
+    pm25: 11,
+    temp: -12,
+    feelsLike: -17,
+    wind: 4,
+    windDir: 'БХ',
+    humidity: 56,
+    pressure: 1025,
+    visibilityKm: 11.2,
+    weatherCondition: 'Нарлаг, цэлмэг',
+    updatedAt: '14:30',
+    desktopPos: { top: 76, left: 52 },
+    mobilePos: { top: 82, left: 53 },
+    hourlyOffset: -12,
+    aliases: ['zaisan', 'zaisan tolgoi', 'buddha park'],
+  },
+  {
+    id: 'hunnu_mall',
+    name: 'Хүннү Молл · Яармаг',
+    fullDistrict: 'Хан-Уул дүүрэг · Яармаг',
+    category: 'crowded',
+    crowdLevel: 'Их',
+    crowdScore: 4.5,
+    placeSummary: 'Баруун урд чиглэлийн худалдаа, хүүхдийн дотор тоглоомын төв.',
+    aqi: 49,
+    pm25: 16,
+    temp: -13,
+    feelsLike: -18,
+    wind: 3,
+    windDir: 'БХ',
+    humidity: 58,
+    pressure: 1026,
+    visibilityKm: 9.8,
+    weatherCondition: 'Цэлмэг',
+    updatedAt: '14:30',
+    desktopPos: { top: 68, left: 33 },
+    mobilePos: { top: 73, left: 26 },
+    hourlyOffset: -6,
+    aliases: ['hunnu', 'hunnu mall', 'yaarmag', 'yarmag'],
+  },
+  {
+    id: 'misheel_expo',
+    name: 'Мишээл Экспо · Цэцэрлэг',
+    fullDistrict: 'Хан-Уул дүүрэг · Голын эрэг',
+    category: 'crowded',
+    crowdLevel: 'Их',
+    crowdScore: 4.4,
+    placeSummary: 'Үзэсгэлэн худалдаа болон Туул голын эргийн гэр бүлийн бүс.',
+    aqi: 74,
+    pm25: 25,
+    temp: -13,
+    feelsLike: -18,
+    wind: 3,
+    windDir: 'БХ',
+    humidity: 59,
+    pressure: 1026,
+    visibilityKm: 7.8,
+    weatherCondition: 'Цэлмэг',
+    updatedAt: '14:30',
+    desktopPos: { top: 64, left: 41 },
+    mobilePos: { top: 70, left: 39 },
+    hourlyOffset: -5,
+    aliases: ['misheel', 'misheel expo', 'misheel park'],
+  },
+
+  // === KEY SURROUNDING AREAS ===
+  {
+    id: 'zuun_ail',
+    name: '100 айл',
+    fullDistrict: 'Сүхбаатар дүүрэг · Хойд бүс',
+    category: 'area',
+    crowdLevel: 'Их',
+    crowdScore: 3.8,
+    placeSummary: 'Барилгын материалын зах болон хойд голын сав дагуух бүс.',
+    aqi: 154,
+    pm25: 76,
+    temp: -15,
+    feelsLike: -19,
+    wind: 2,
+    windDir: 'Х',
+    humidity: 69,
+    pressure: 1028,
+    visibilityKm: 3.0,
+    weatherCondition: 'Үүлэрхэг, утаатай',
+    updatedAt: '14:30',
+    desktopPos: { top: 30, left: 60 },
+    mobilePos: { top: 24, left: 61 },
+    hourlyOffset: 6,
+    aliases: ['100 ail', 'zuun ail'],
+  },
+  {
+    id: 'tavan_shar',
+    name: 'Таван шар · 1-р хороолол',
+    fullDistrict: 'Сонгинохайрхан дүүрэг · Баруун бүс',
+    category: 'area',
+    crowdLevel: 'Их',
+    crowdScore: 3.9,
+    placeSummary: 'Баруун чиглэлийн гол замын зангилаа ба орон сууцны бүс.',
+    aqi: 165,
+    pm25: 84,
+    temp: -15,
+    feelsLike: -20,
+    wind: 2,
+    windDir: 'БХ',
+    humidity: 68,
+    pressure: 1029,
+    visibilityKm: 2.9,
+    weatherCondition: 'Утаатай',
+    updatedAt: '14:30',
+    desktopPos: { top: 45, left: 19 },
+    mobilePos: { top: 43, left: 16 },
+    hourlyOffset: 7,
+    aliases: ['tavan shar', '5 shar', '1-r horoolol', '1r khoroolol'],
+  },
+  {
+    id: 'nisekh',
+    name: 'Нисэх · Спортын ордон',
+    fullDistrict: 'Хан-Уул дүүрэг · Баруун урд бүс',
+    category: 'area',
+    crowdLevel: 'Бага',
+    crowdScore: 4.5,
+    placeSummary: 'Хотын салхины дээд талд байрлах тул агаар сэлгэлт сайтай.',
+    aqi: 42,
+    pm25: 13,
+    temp: -13,
+    feelsLike: -19,
+    wind: 4,
+    windDir: 'БХ',
+    humidity: 55,
+    pressure: 1025,
+    visibilityKm: 12.0,
+    weatherCondition: 'Цэлмэг, салхитай',
+    updatedAt: '14:30',
+    desktopPos: { top: 73, left: 19 },
+    mobilePos: { top: 61, left: 19 },
+    hourlyOffset: -10,
+    aliases: ['nisekh', 'niseh', 'buyant ukhaa', 'buyant uhaa'],
+  },
+  {
+    id: 'amgalan',
+    name: 'Амгалан · Ботаник',
+    fullDistrict: 'Баянзүрх дүүрэг · Зүүн хязгаар',
+    category: 'area',
+    crowdLevel: 'Дунд',
+    crowdScore: 3.7,
+    placeSummary: 'Зүүн захын суурьшлын бүс, өдрийн цагаар дундаж ачаалалтай.',
+    aqi: 138,
+    pm25: 61,
+    temp: -14,
+    feelsLike: -19,
+    wind: 2,
+    windDir: 'З',
+    humidity: 65,
+    pressure: 1027,
+    visibilityKm: 4.4,
+    weatherCondition: 'Үүлшинэ',
+    updatedAt: '14:30',
+    desktopPos: { top: 50, left: 82 },
+    mobilePos: { top: 48, left: 84 },
+    hourlyOffset: 1,
+    aliases: ['amgalan', 'botanik', 'botanic'],
+  },
+  {
+    id: 'gachuurt',
+    name: 'Гачуурт · Туул чиглэл',
+    fullDistrict: 'Зүүн амралтын бүс · Цэвэр агаар',
+    category: 'area',
+    crowdLevel: 'Бага',
+    crowdScore: 4.9,
+    placeSummary: 'Хотын утаанаас ангид, амралт зугаалга болон хүүхдүүдэд хамгийн таатай бүс.',
+    aqi: 28,
+    pm25: 8,
+    temp: -15,
+    feelsLike: -20,
+    wind: 3,
+    windDir: 'ЗХ',
+    humidity: 54,
+    pressure: 1026,
+    visibilityKm: 15.0,
+    weatherCondition: 'Тунгалаг цэлмэг',
+    updatedAt: '14:30',
+    desktopPos: { top: 42, left: 88 },
+    mobilePos: { top: 38, left: 88 },
+    hourlyOffset: -14,
+    aliases: ['gachuurt', 'terelj', 'тэрэлж'],
+  },
+];
+
+// === DAILY AUTO-RESET & LIVE POLLUTION GENERATOR ===
+export function getLocalDateKey(date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+export function formatTimeStamp(date = new Date()): string {
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
+
+function seededNoise(seedStr: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < seedStr.length; i++) {
+    h ^= seedStr.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return ((h >>> 0) % 1000) / 1000; // 0..0.999
+}
+
+/**
+ * Generates fresh daily air quality & weather readings keyed by the current calendar date
+ * (YYYY-MM-DD) and optional manual refresh cycle, so every new day automatically resets
+ * with new pollution and weather values.
+ */
+export function buildDailyStations(dateKey: string, refreshNonce = 0): Station[] {
+  const now = new Date();
+  const timeStr = formatTimeStamp(now);
+  const hour = now.getHours();
+
+  // Diurnal multiplier: morning rush (7-9) & evening inversion (18-23) are higher
+  const hourMult =
+    hour >= 18 || hour <= 2
+      ? 1.12
+      : hour >= 7 && hour <= 10
+      ? 1.07
+      : hour >= 12 && hour <= 16
+      ? 0.96
+      : 1.0;
+
+  // Daily citywide weather shift (-18 to +18%)
+  const dailyCityFactor = 0.88 + seededNoise(`${dateKey}:city:${refreshNonce}`) * 0.24;
+  const dailyTempShift = Math.round((seededNoise(`${dateKey}:temp:${refreshNonce}`) - 0.5) * 6);
+  const dailyWindShift = Math.round((seededNoise(`${dateKey}:wind:${refreshNonce}`) - 0.5) * 2);
+
+  return STATIONS.map((base) => {
+    const stationJitter = 0.92 + seededNoise(`${dateKey}:${base.id}:${refreshNonce}`) * 0.16;
+    const aqi = Math.max(15, Math.round(base.aqi * dailyCityFactor * hourMult * stationJitter));
+    const pm25 = Math.max(
+      4,
+      Math.round(base.pm25 * dailyCityFactor * hourMult * stationJitter)
+    );
+    const wind = Math.max(1, Math.min(7, base.wind + dailyWindShift));
+    const temp = base.temp + dailyTempShift;
+    const feelsLike = temp - Math.max(2, wind + 2);
+    const visibilityKm = Number(Math.max(1.4, Math.min(16, 260 / Math.max(18, aqi))).toFixed(1));
+
+    return {
+      ...base,
+      aqi,
+      pm25,
+      temp,
+      feelsLike,
+      wind,
+      visibilityKm,
+      updatedAt: `${dateKey.replace(/-/g, '.')} · ${timeStr}`,
+    };
+  });
+}
+
+// === SAFE JSON PARSER (prevents "Unexpected token '<', <!doctype..." HTML crash) ===
+export async function safeParseJson<T>(
+  response: Response
+): Promise<{ ok: boolean; data: T | null; isHtmlFallback: boolean }> {
+  const text = await response.text();
+  const trimmed = text.trim();
+  if (!trimmed || trimmed.startsWith('<')) {
+    return { ok: false, data: null, isHtmlFallback: true };
+  }
+  try {
+    return { ok: true, data: JSON.parse(trimmed) as T, isHtmlFallback: false };
+  } catch {
+    return { ok: false, data: null, isHtmlFallback: false };
+  }
+}
+
+// Geographic coordinates (lat, lon) for all 22 UB districts, crowded places & areas
+const STATION_COORDS: Record<string, { lat: number; lon: number }> = {
+  sukhbaatar_duureg: { lat: 47.9212, lon: 106.9186 },
+  bayanzurkh_duureg: { lat: 47.9167, lon: 106.97 },
+  bayangol_duureg: { lat: 47.9125, lon: 106.873 },
+  chingeltei_duureg: { lat: 47.939, lon: 106.905 },
+  songinokhairkhan_duureg: { lat: 47.918, lon: 106.805 },
+  khan_uul_duureg: { lat: 47.893, lon: 106.885 },
+  nalaikh_duureg: { lat: 47.7681, lon: 107.2606 },
+  baganuur_duureg: { lat: 47.7819, lon: 108.3522 },
+  bagakhangai_duureg: { lat: 47.349, lon: 107.475 },
+  sukhbaatar_square: { lat: 47.9188, lon: 106.9176 },
+  uid_department_store: { lat: 47.9165, lon: 106.9055 },
+  narantuul: { lat: 47.9102, lon: 106.9585 },
+  shangrila_park: { lat: 47.9124, lon: 106.9242 },
+  gandan: { lat: 47.9225, lon: 106.8958 },
+  national_park: { lat: 47.8938, lon: 106.9355 },
+  zaisan_hill: { lat: 47.8842, lon: 106.9154 },
+  hunnu_mall: { lat: 47.878, lon: 106.826 },
+  misheel_expo: { lat: 47.8943, lon: 106.8825 },
+  zuun_ail: { lat: 47.9329, lon: 106.9214 },
+  tavan_shar: { lat: 47.911, lon: 106.819 },
+  nisekh: { lat: 47.861, lon: 106.798 },
+  amgalan: { lat: 47.9115, lon: 107.015 },
+  gachuurt: { lat: 47.935, lon: 107.185 },
+};
+
+function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLon = ((lon2 - lon1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLon / 2) *
+      Math.sin(dLon / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function aqiToPm25(aqi: number): number {
+  if (aqi <= 50) return Math.max(1, Math.round((aqi / 50) * 12));
+  if (aqi <= 100) return Math.round(12.1 + ((aqi - 51) / 49) * 23.3);
+  if (aqi <= 150) return Math.round(35.5 + ((aqi - 101) / 49) * 19.9);
+  if (aqi <= 200) return Math.round(55.5 + ((aqi - 151) / 49) * 94.9);
+  if (aqi <= 300) return Math.round(150.5 + ((aqi - 201) / 99) * 99.9);
+  return Math.round(250.5 + ((aqi - 301) / 199) * 249.5);
+}
+
+function windDegToMongolian(deg?: number): string {
+  if (deg === undefined || !Number.isFinite(deg)) return 'БХ';
+  const dirs = ['Х', 'ЗХ', 'З', 'ЗӨ', 'Ө', 'БӨ', 'Б', 'БХ'];
+  return dirs[Math.round(deg / 45) % 8];
+}
+
+function wmoCodeToMongolian(code?: number): string {
+  if (code === undefined) return 'Цэлмэг';
+  if (code === 0) return 'Тунгалаг цэлмэг';
+  if (code === 1 || code === 2) return 'Сийрэг үүлтэй';
+  if (code === 3) return 'Үүлэрхэг';
+  if (code === 45 || code === 48) return 'Манантай';
+  if (code >= 71 && code <= 77) return 'Цастай';
+  if (code >= 85 && code <= 86) return 'Цас орно';
+  if (code >= 51 && code <= 67) return 'Хур тунадастай';
+  return 'Тогтуун, сэрүүн';
+}
+
+interface LiveApiResponse {
+  sourceLabel?: string;
+  officialStations?: Array<{
+    name: string;
+    aqi: number;
+    lat: number;
+    lon: number;
+    updatedAt: string;
+  }>;
+  openMeteoAq?: Array<{
+    lat: number;
+    lon: number;
+    aqi: number;
+    pm25: number;
+    pm10?: number;
+    no2?: number;
+    so2?: number;
+    co?: number;
+    o3?: number;
+    time: string;
+  }>;
+  hourlyAir?: {
+    time?: string[];
+    us_aqi?: number[];
+    pm2_5?: number[];
+  } | null;
+  weather?: {
+    current?: {
+      time?: string;
+      temperature_2m?: number;
+      apparent_temperature?: number;
+      relative_humidity_2m?: number;
+      surface_pressure?: number;
+      wind_speed_10m?: number;
+      wind_direction_10m?: number;
+      weather_code?: number;
+    };
+    hourly?: {
+      time?: string[];
+      temperature_2m?: number[];
+      wind_speed_10m?: number[];
+    };
+    daily?: {
+      time?: string[];
+      weather_code?: number[];
+      temperature_2m_max?: number[];
+      temperature_2m_min?: number[];
+      wind_speed_10m_max?: number[];
+    };
+  } | null;
+}
+
+export interface AirApiStationSummary {
+  uid: number;
+  name: string;
+  aqi: number;
+  level: string;
+  lat: number;
+  lon: number;
+  updatedAt: string;
+}
+
+export interface CityAirSummary {
+  avgAqi: number;
+  level: string;
+  cleanest3: AirApiStationSummary[];
+  dirtiest3: AirApiStationSummary[];
+  stationCount: number;
+  updatedAt: string;
+  cached: boolean;
+}
+
+interface AirApiResponse {
+  stations?: AirApiStationSummary[];
+  avgAqi?: number;
+  level?: string;
+  cleanest3?: AirApiStationSummary[];
+  dirtiest3?: AirApiStationSummary[];
+  stationCount?: number;
+  updatedAt?: string;
+  cached?: boolean;
+}
+
+/**
+ * Fetches live official AQI from /api/air (Firestore cache + WAQI server route) and Open-Meteo
+ * meteorological + air-quality data, mapping readings spatially across all 23 locations.
+ */
+export async function fetchAndMergeOfficialLiveStations(
+  baseStations: Station[],
+  force = false
+): Promise<{
+  stations: Station[];
+  sourceLabel: string | null;
+  citySummary: CityAirSummary | null;
+}> {
+  let payload: LiveApiResponse | null = null;
+  let airApiData: AirApiResponse | null = null;
+
+  const [airResult, liveResult] = await Promise.allSettled([
+    fetch('/api/air'),
+    fetch(`/api/live-aqi${force ? '?force=1' : ''}`),
+  ]);
+
+  if (airResult.status === 'fulfilled' && airResult.value.ok) {
+    const parsedAir = await safeParseJson<AirApiResponse>(airResult.value);
+    if (parsedAir.ok && parsedAir.data) {
+      airApiData = parsedAir.data;
+    }
+  }
+
+  if (liveResult.status === 'fulfilled' && liveResult.value.ok) {
+    const parsedLive = await safeParseJson<LiveApiResponse>(liveResult.value);
+    if (parsedLive.ok && parsedLive.data) {
+      payload = parsedLive.data;
+    }
+  }
+
+  // Fallback directly to Open-Meteo (CORS-enabled) if /api/live-aqi wasn't reachable (e.g., static preview)
+  if (!payload) {
+    try {
+      const [aqRes, wRes] = await Promise.all([
+        fetch(
+          'https://air-quality-api.open-meteo.com/v1/air-quality?latitude=47.9188,47.9598,47.9167,47.8842,47.7681,47.7819&longitude=106.9176,106.8050,106.9700,106.9154,107.2606,108.3522&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide,ozone&hourly=us_aqi,pm2_5&timezone=Asia%2FUlaanbaatar&forecast_days=1'
+        ),
+        fetch(
+          'https://api.open-meteo.com/v1/forecast?latitude=47.9188&longitude=106.9176&current=temperature_2m,apparent_temperature,relative_humidity_2m,surface_pressure,wind_speed_10m,wind_direction_10m,weather_code&hourly=temperature_2m,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,wind_speed_10m_max&timezone=Asia%2FUlaanbaatar&forecast_days=7'
+        ),
+      ]);
+      const aqParsed = await safeParseJson<
+        Array<{
+          latitude: number;
+          longitude: number;
+          current?: {
+            time?: string;
+            us_aqi?: number;
+            pm2_5?: number;
+            pm10?: number;
+            nitrogen_dioxide?: number;
+            sulphur_dioxide?: number;
+            carbon_monoxide?: number;
+            ozone?: number;
+          };
+          hourly?: { time?: string[]; us_aqi?: number[]; pm2_5?: number[] };
+        }>
+      >(aqRes);
+      const wParsed = await safeParseJson<LiveApiResponse['weather']>(wRes);
+      if (aqParsed.ok && Array.isArray(aqParsed.data)) {
+        payload = {
+          sourceLabel: 'Open-Meteo бодит цагийн мэдээлэл',
+          officialStations: [],
+          openMeteoAq: aqParsed.data.map((entry) => ({
+            lat: entry.latitude,
+            lon: entry.longitude,
+            aqi: Math.round(entry.current?.us_aqi ?? 0),
+            pm25: Math.round(entry.current?.pm2_5 ?? 0),
+            pm10: Math.round(entry.current?.pm10 ?? 0),
+            no2: Math.round(entry.current?.nitrogen_dioxide ?? 0),
+            so2: Math.round(entry.current?.sulphur_dioxide ?? 0),
+            co: Number((entry.current?.carbon_monoxide ?? 0).toFixed(1)),
+            o3: Math.round(entry.current?.ozone ?? 0),
+            time: entry.current?.time ?? '',
+          })),
+          hourlyAir: aqParsed.data[0]?.hourly ?? null,
+          weather: wParsed.ok ? wParsed.data : null,
+        };
+      }
+    } catch {
+      if (!airApiData?.stations?.length) {
+        return { stations: baseStations, sourceLabel: null, citySummary: null };
+      }
+    }
+  }
+
+  const officialFromAir: LiveApiResponse['officialStations'] = (airApiData?.stations ?? [])
+    .filter((s) => Number.isFinite(s.aqi) && Number.isFinite(s.lat) && Number.isFinite(s.lon))
+    .map((s) => ({
+      name: s.name,
+      aqi: s.aqi,
+      lat: s.lat,
+      lon: s.lon,
+      updatedAt: s.updatedAt || airApiData?.updatedAt || '',
+    }));
+
+  const citySummary: CityAirSummary | null =
+    airApiData && typeof airApiData.avgAqi === 'number' && Array.isArray(airApiData.stations)
+      ? {
+          avgAqi: airApiData.avgAqi,
+          level: airApiData.level ?? getAqiTier(airApiData.avgAqi).shortLabel,
+          cleanest3: airApiData.cleanest3 ?? [],
+          dirtiest3: airApiData.dirtiest3 ?? [],
+          stationCount: airApiData.stationCount ?? airApiData.stations.length,
+          updatedAt: airApiData.updatedAt ?? new Date().toISOString(),
+          cached: Boolean(airApiData.cached),
+        }
+      : null;
+
+  const official = officialFromAir.length > 0 ? officialFromAir : (payload?.officialStations ?? []);
+  const omPoints = (payload?.openMeteoAq ?? []).filter((p) => p.aqi > 0);
+  if (official.length === 0 && omPoints.length === 0 && !payload?.weather?.current) {
+    return { stations: baseStations, sourceLabel: null, citySummary };
+  }
+
+  const effectiveSourceLabel =
+    officialFromAir.length > 0
+      ? `WAQI (/api/air${airApiData?.cached ? ' · Кэш' : ''}) & Open-Meteo`
+      : (payload?.sourceLabel ?? 'Open-Meteo бодит цагийн мэдээлэл');
+
+  const wCurrent = payload?.weather?.current;
+  const liveTemp =
+    wCurrent?.temperature_2m !== undefined ? Math.round(wCurrent.temperature_2m) : undefined;
+  const liveFeelsLike =
+    wCurrent?.apparent_temperature !== undefined
+      ? Math.round(wCurrent.apparent_temperature)
+      : undefined;
+  const liveHumidity =
+    wCurrent?.relative_humidity_2m !== undefined
+      ? Math.round(wCurrent.relative_humidity_2m)
+      : undefined;
+  const livePressure =
+    wCurrent?.surface_pressure !== undefined ? Math.round(wCurrent.surface_pressure) : undefined;
+  const liveWindMs =
+    wCurrent?.wind_speed_10m !== undefined
+      ? Math.max(1, Math.round(wCurrent.wind_speed_10m / 3.6))
+      : undefined;
+  const liveWindDir = windDegToMongolian(wCurrent?.wind_direction_10m);
+  const liveCondition = wmoCodeToMongolian(wCurrent?.weather_code);
+
+  // Build live 24h hourly template (every 2 hours)
+  let baseHourlyTemplate: HourlyPoint[] | undefined;
+  if (payload?.hourlyAir?.time && payload.hourlyAir.us_aqi) {
+    const times = payload.hourlyAir.time;
+    const aqis = payload.hourlyAir.us_aqi;
+    const pms = payload.hourlyAir.pm2_5 ?? [];
+    const wTemps = payload.weather?.hourly?.temperature_2m ?? [];
+    const wWinds = payload.weather?.hourly?.wind_speed_10m ?? [];
+
+    const points: HourlyPoint[] = [];
+    for (let i = 0; i < times.length && points.length < 12; i += 2) {
+      const hourStr = times[i].slice(11, 16) || `${String(i).padStart(2, '0')}:00`;
+      const ptAqi = Math.max(10, Math.round(aqis[i] ?? 50));
+      const ptPm = Math.max(2, Math.round(pms[i] ?? aqiToPm25(ptAqi)));
+      const ptTemp =
+        wTemps[i] !== undefined ? Math.round(wTemps[i]) : (liveTemp ?? -15);
+      const ptWind =
+        wWinds[i] !== undefined ? Math.max(1, Math.round(wWinds[i] / 3.6)) : (liveWindMs ?? 2);
+      points.push({ hour: hourStr, aqi: ptAqi, pm25: ptPm, temp: ptTemp, wind: ptWind });
+    }
+    if (points.length >= 6) {
+      baseHourlyTemplate = points;
+    }
+  }
+
+  // Build live 7-day forecast template
+  const dayNames = ['Ням', 'Даваа', 'Мягмар', 'Лхагва', 'Пүрэв', 'Баасан', 'Бямба'];
+  let baseWeeklyTemplate: DailyForecast[] | undefined;
+  if (payload?.weather?.daily?.time && payload.weather.daily.temperature_2m_max) {
+    const dTimes = payload.weather.daily.time;
+    const highs = payload.weather.daily.temperature_2m_max;
+    const lows = payload.weather.daily.temperature_2m_min ?? highs;
+    const winds = payload.weather.daily.wind_speed_10m_max ?? [];
+    const codes = payload.weather.daily.weather_code ?? [];
+
+    baseWeeklyTemplate = dTimes.slice(0, 7).map((isoDate, idx) => {
+      const dt = new Date(`${isoDate}T12:00:00`);
+      const label = idx === 0 ? 'Өнөөдөр' : idx === 1 ? 'Маргааш' : dayNames[dt.getDay()];
+      const wMs = winds[idx] !== undefined ? Math.max(1, Math.round(winds[idx] / 3.6)) : (liveWindMs ?? 2);
+      return {
+        day: label,
+        condition: wmoCodeToMongolian(codes[idx]),
+        high: Math.round(highs[idx]),
+        low: Math.round(lows[idx]),
+        wind: wMs,
+        expectedAqi: 50,
+      };
+    });
+  }
+
+  const centerOmAqi = omPoints[0]?.aqi || 60;
+  const officialObsTime = official[0]?.updatedAt
+    ? official[0].updatedAt.slice(0, 16).replace(/-/g, '.').replace('T', ' · ').replace(' ', ' · ')
+    : `${getLocalDateKey().replace(/-/g, '.')} · ${formatTimeStamp()}`;
+
+  const merged = baseStations.map((st) => {
+    const coord = STATION_COORDS[st.id];
+    let computedAqi = st.aqi;
+
+    if (coord) {
+      // Combine official ground monitors (strong local weight) + Open-Meteo regional field
+      if (official.length > 0) {
+        const withDist = official
+          .map((o) => ({ o, d: haversineKm(coord.lat, coord.lon, o.lat, o.lon) }))
+          .sort((a, b) => a.d - b.d);
+
+        // If very close (< 1.6 km) to a real ground monitor, lock closely to that monitor
+        if (withDist[0].d < 1.6) {
+          computedAqi = withDist[0].o.aqi;
+        } else {
+          // IDW across closest official stations + Open-Meteo point for outer/elevated regions
+          const top = withDist.slice(0, 3);
+          const weights = top.map((x) => 1 / Math.pow(Math.max(0.6, x.d), 2));
+          const wSum = weights.reduce((a, b) => a + b, 0);
+          const officialIdw = top.reduce(
+            (acc, x, i) => acc + x.o.aqi * (weights[i] / wSum),
+            0
+          );
+
+          // Blend with nearest Open-Meteo grid reading (higher weight for far outer districts like Baganuur)
+          let omAqi = centerOmAqi;
+          if (omPoints.length > 0) {
+            const nearestOm = [...omPoints].sort(
+              (a, b) =>
+                haversineKm(coord.lat, coord.lon, a.lat, a.lon) -
+                haversineKm(coord.lat, coord.lon, b.lat, b.lon)
+            )[0];
+            omAqi = nearestOm.aqi;
+          }
+
+          const outerShare = st.isOuterDistrict ? 0.55 : withDist[0].d > 8 ? 0.35 : 0.15;
+          computedAqi = Math.round(officialIdw * (1 - outerShare) + omAqi * outerShare);
+        }
+      } else if (omPoints.length > 0) {
+        const nearestOm = [...omPoints].sort(
+          (a, b) =>
+            haversineKm(coord.lat, coord.lon, a.lat, a.lon) -
+            haversineKm(coord.lat, coord.lon, b.lat, b.lon)
+        )[0];
+        computedAqi = Math.max(12, Math.round(nearestOm.aqi));
+      }
+    }
+
+    const finalAqi = Math.max(10, computedAqi);
+    const finalPm25 = aqiToPm25(finalAqi);
+    const ratio = centerOmAqi > 0 ? finalAqi / centerOmAqi : 1;
+
+    // Nearest Open-Meteo point for live gas/particulate ratios (NO2, SO2, CO, O3, PM10)
+    const nearestOmEntry =
+      coord && omPoints.length > 0
+        ? [...omPoints].sort(
+            (a, b) =>
+              haversineKm(coord.lat, coord.lon, a.lat, a.lon) -
+              haversineKm(coord.lat, coord.lon, b.lat, b.lon)
+          )[0]
+        : omPoints[0];
+
+    const scaleFactor =
+      nearestOmEntry && nearestOmEntry.aqi > 0
+        ? Math.min(2.4, Math.max(0.55, finalAqi / nearestOmEntry.aqi))
+        : 1;
+
+    const pollutants: StationPollutants = {
+      pm25: finalPm25,
+      pm10: Math.max(
+        Math.round(finalPm25 * 1.4),
+        Math.round((nearestOmEntry?.pm10 ?? finalPm25 * 1.55) * scaleFactor)
+      ),
+      no2: Math.max(
+        8,
+        Math.round(((nearestOmEntry?.no2 ?? finalAqi * 0.42) * 0.53) * scaleFactor)
+      ),
+      so2: Math.max(
+        4,
+        Math.round(((nearestOmEntry?.so2 ?? finalAqi * 0.35) * 0.38) * scaleFactor)
+      ),
+      co: Number(
+        Math.max(
+          0.3,
+          ((nearestOmEntry?.co ?? finalAqi * 12) / 1145) * Math.max(0.75, scaleFactor)
+        ).toFixed(1)
+      ),
+      o3: Math.max(14, Math.round((nearestOmEntry?.o3 ?? 58) * 0.51)),
+    };
+
+    const stHourly = baseHourlyTemplate?.map((pt) => ({
+      ...pt,
+      aqi: Math.max(10, Math.round(pt.aqi * Math.min(2.2, Math.max(0.35, ratio)))),
+      pm25: aqiToPm25(Math.max(10, Math.round(pt.aqi * Math.min(2.2, Math.max(0.35, ratio))))),
+      temp: liveTemp !== undefined ? pt.temp + (st.temp - (-14)) : pt.temp,
+    }));
+
+    const stWeekly = baseWeeklyTemplate?.map((d, idx) => ({
+      ...d,
+      expectedAqi:
+        idx === 0
+          ? finalAqi
+          : Math.max(12, Math.round(finalAqi * (d.wind >= 4 ? 0.72 : d.wind <= 1 ? 1.15 : 0.92))),
+    }));
+
+    return {
+      ...st,
+      aqi: finalAqi,
+      pm25: finalPm25,
+      pollutants,
+      temp: liveTemp !== undefined ? liveTemp + (st.isOuterDistrict ? -1 : 0) : st.temp,
+      feelsLike:
+        liveFeelsLike !== undefined ? liveFeelsLike + (st.isOuterDistrict ? -1 : 0) : st.feelsLike,
+      humidity: liveHumidity ?? st.humidity,
+      pressure: livePressure ?? st.pressure,
+      wind: liveWindMs ?? st.wind,
+      windDir: liveWindMs !== undefined ? liveWindDir : st.windDir,
+      weatherCondition: liveTemp !== undefined ? liveCondition : st.weatherCondition,
+      visibilityKm: Number(Math.max(1.5, Math.min(18, 280 / Math.max(15, finalAqi))).toFixed(1)),
+      updatedAt: officialObsTime,
+      sourceNote: effectiveSourceLabel,
+      liveHourly: stHourly,
+      liveWeekly: stWeekly,
+    };
+  });
+
+  return {
+    stations: merged,
+    sourceLabel: effectiveSourceLabel,
+    citySummary,
+  };
+}
+
+// === ANGLI GALIG (LATIN <-> MONGOLIAN CYRILLIC) TRANSLITERATION ===
+const CYRILLIC_TO_LATIN_MAP: Record<string, string> = {
+  а: 'a',
+  б: 'b',
+  в: 'v',
+  г: 'g',
+  д: 'd',
+  е: 'ye',
+  ё: 'yo',
+  ж: 'j',
+  з: 'z',
+  и: 'i',
+  й: 'i',
+  к: 'k',
+  л: 'l',
+  м: 'm',
+  н: 'n',
+  о: 'o',
+  ө: 'o',
+  п: 'p',
+  р: 'r',
+  с: 's',
+  т: 't',
+  у: 'u',
+  ү: 'u',
+  ф: 'f',
+  х: 'h',
+  ц: 'ts',
+  ч: 'ch',
+  ш: 'sh',
+  щ: 'sh',
+  ъ: '',
+  ы: 'i',
+  ь: '',
+  э: 'e',
+  ю: 'yu',
+  я: 'ya',
+};
+
+export function normalizeGalig(input: string): string {
+  const lower = input.toLowerCase().trim();
+  let out = '';
+  for (const ch of lower) {
+    if (CYRILLIC_TO_LATIN_MAP[ch] !== undefined) {
+      out += CYRILLIC_TO_LATIN_MAP[ch];
+    } else {
+      out += ch;
+    }
+  }
+  return out
+    .replace(/kh/g, 'h')
+    .replace(/ph/g, 'f')
+    .replace(/w/g, 'v')
+    .replace(/q/g, 'k')
+    .replace(/y(?![aeiou])/g, 'i')
+    .replace(/([a-z])\1+/g, '$1')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function scoreStationMatch(station: Station, rawQuery: string): number {
+  const q = rawQuery.trim().toLowerCase();
+  if (!q) return 1;
+
+  const lowerName = station.name.toLowerCase();
+  if (lowerName === q) return 100;
+  if (lowerName.startsWith(q)) return 90;
+  if (lowerName.includes(q)) return 75;
+
+  const normQuery = normalizeGalig(q);
+  if (!normQuery) return 0;
+
+  const normName = normalizeGalig(station.name);
+  if (normName === normQuery) return 95;
+  if (normName.startsWith(normQuery)) return 85;
+
+  const normAliases = station.aliases.map(normalizeGalig);
+  if (normAliases.some((a) => a === normQuery)) return 92;
+  if (normAliases.some((a) => a.startsWith(normQuery))) return 80;
+
+  const searchableCorpus = [
+    station.name,
+    station.fullDistrict,
+    ...station.aliases,
+  ]
+    .map(normalizeGalig)
+    .join(' ');
+
+  const tokens = normQuery.split(' ').filter(Boolean);
+  if (tokens.length === 0) return 0;
+
+  const allMatch = tokens.every((tok) => searchableCorpus.includes(tok));
+  return allMatch ? 60 : 0;
+}
+
+export function matchesQueryWithGalig(station: Station, rawQuery: string): boolean {
+  return scoreStationMatch(station, rawQuery) > 0;
+}
+
+// === UNRECORDED PLACE HINTS & NEAREST-NEIGHBOR SPATIAL PREDICTION ===
+interface KnownUnrecordedLandmark {
+  name: string;
+  aliases: string[];
+  districtHint: string;
+  desktopPos: { top: number; left: number };
+  mobilePos: { top: number; left: number };
+}
+
+const UNRECORDED_LANDMARKS: KnownUnrecordedLandmark[] = [
+  {
+    name: 'Саппоро · 10-р хороолол',
+    aliases: ['sapporo', '10 horoolol', '10-r horoolol', 'саппоро'],
+    districtHint: 'Баянгол дүүрэг',
+    desktopPos: { top: 47, left: 26 },
+    mobilePos: { top: 46, left: 20 },
+  },
+  {
+    name: 'Драгон төв',
+    aliases: ['dragon', 'dragon center', 'драгон'],
+    districtHint: 'Сонгинохайрхан дүүрэг',
+    desktopPos: { top: 46, left: 22 },
+    mobilePos: { top: 44, left: 18 },
+  },
+  {
+    name: 'Сансар · Баянцээл',
+    aliases: ['sansar', 'сансар'],
+    districtHint: 'Баянзүрх · Сүхбаатарын зааг',
+    desktopPos: { top: 42, left: 59 },
+    mobilePos: { top: 38, left: 65 },
+  },
+  {
+    name: 'Офицеруудын ордон',
+    aliases: ['officer', 'ofitser', 'офицер'],
+    districtHint: 'Баянзүрх дүүрэг',
+    desktopPos: { top: 49, left: 73 },
+    mobilePos: { top: 47, left: 78 },
+  },
+  {
+    name: 'Төв цэнгэлдэх хүрээлэн',
+    aliases: ['tsengeldeh', 'stadium', 'naadam', 'наадам', 'цэнгэлдэх'],
+    districtHint: 'Хан-Уул дүүрэг',
+    desktopPos: { top: 61, left: 48 },
+    mobilePos: { top: 65, left: 48 },
+  },
+  {
+    name: 'Цирк · Нарны гүүр',
+    aliases: ['circus', 'tsirk', 'narnii guur', 'цирк', 'нарны гүүр'],
+    districtHint: 'Сүхбаатар дүүрэг',
+    desktopPos: { top: 53, left: 46 },
+    mobilePos: { top: 52, left: 42 },
+  },
+  {
+    name: 'Шар хад',
+    aliases: ['shar had', 'shar khad', 'шар хад'],
+    districtHint: 'Баянзүрх · Зүүн хойд',
+    desktopPos: { top: 34, left: 74 },
+    mobilePos: { top: 30, left: 80 },
+  },
+  {
+    name: 'Дарь-Эх · Долоон буудал',
+    aliases: ['dari eh', 'darii eh', '7 buudal', 'doloon buudal', 'дарь эх', 'долоон буудал'],
+    districtHint: 'Чингэлтэй · Сүхбаатарын хойд бүс',
+    desktopPos: { top: 20, left: 56 },
+    mobilePos: { top: 14, left: 58 },
+  },
+  {
+    name: 'Ривер Гарден · Маршал',
+    aliases: ['river garden', 'marshal', 'marshal town', 'ривер гарден', 'маршал'],
+    districtHint: 'Хан-Уул · Туул голын эрэг',
+    desktopPos: { top: 66, left: 55 },
+    mobilePos: { top: 74, left: 58 },
+  },
+  {
+    name: 'Баянмонгол · Кристал Таун',
+    aliases: ['bayanmongol', 'crystal town', 'баянмонгол'],
+    districtHint: 'Баянзүрх · Үндэсний цэцэрлэг орчим',
+    desktopPos: { top: 57, left: 59 },
+    mobilePos: { top: 60, left: 63 },
+  },
+  {
+    name: 'Улиастай',
+    aliases: ['uliastai', 'улиастай'],
+    districtHint: 'Баянзүрх · Зүүн зах',
+    desktopPos: { top: 45, left: 84 },
+    mobilePos: { top: 41, left: 86 },
+  },
+  {
+    name: 'Бэлх · Сэлбэ',
+    aliases: ['belkh', 'belh', 'selbe', 'бэлх', 'сэлбэ'],
+    districtHint: 'Сүхбаатар · Хойд зуслан',
+    desktopPos: { top: 15, left: 55 },
+    mobilePos: { top: 11, left: 55 },
+  },
+  {
+    name: 'Арцат · Шинэ Яармаг',
+    aliases: ['artsat', 'shine yarmag', 'арцат', 'шинэ яармаг'],
+    districtHint: 'Хан-Уул · Яармаг',
+    desktopPos: { top: 74, left: 30 },
+    mobilePos: { top: 76, left: 22 },
+  },
+];
+
+export function predictPollutionAtMapPoint(
+  desktopPos: { top: number; left: number },
+  mobilePos: { top: number; left: number },
+  placeName: string,
+  districtHint = 'Ойролцоох станцуудын интерполяц',
+  sourceStations: Station[] = STATIONS
+): Station {
+  const innerStations = sourceStations.filter((s) => !s.isOuterDistrict);
+  const ranked = innerStations
+    .map((st) => {
+      const dx = st.desktopPos.left - desktopPos.left;
+      const dy = st.desktopPos.top - desktopPos.top;
+      const dist = Math.max(0.8, Math.hypot(dx, dy));
+      return { station: st, dist };
+    })
+    .sort((a, b) => a.dist - b.dist)
+    .slice(0, 3);
+
+  const weights = ranked.map((r) => 1 / (r.dist * r.dist));
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+
+  const aqi = Math.round(
+    ranked.reduce((acc, r, i) => acc + r.station.aqi * (weights[i] / totalWeight), 0)
+  );
+  const pm25 = Math.round(
+    ranked.reduce((acc, r, i) => acc + r.station.pm25 * (weights[i] / totalWeight), 0)
+  );
+  const temp = Math.round(
+    ranked.reduce((acc, r, i) => acc + r.station.temp * (weights[i] / totalWeight), 0)
+  );
+  const wind = Math.max(
+    1,
+    Math.round(ranked.reduce((acc, r, i) => acc + r.station.wind * (weights[i] / totalWeight), 0))
+  );
+
+  const predictedSources = ranked.map((r, i) => ({
+    name: r.station.name,
+    aqi: r.station.aqi,
+    weightPct: Math.round((weights[i] / totalWeight) * 100),
+  }));
+
+  const slug = normalizeGalig(placeName).replace(/\s+/g, '_') || 'custom';
+
+  return {
+    id: `predicted_${slug}_${Math.round(desktopPos.left)}_${Math.round(desktopPos.top)}`,
+    name: placeName,
+    fullDistrict: `${districtHint} (Таамагласан)`,
+    category: 'area',
+    crowdLevel: 'Дунд',
+    crowdScore: 4.0,
+    placeSummary: `Шууд хэмжилт байхгүй тул хамгийн ойрын ${ranked
+      .map((r) => r.station.name)
+      .join(', ')} станцуудын өгөгдлөөс зайгаар жигнэж таамаглав.`,
+    aqi,
+    pm25,
+    temp,
+    feelsLike: temp - 5,
+    wind,
+    windDir: ranked[0].station.windDir,
+    humidity: ranked[0].station.humidity,
+    pressure: ranked[0].station.pressure,
+    visibilityKm: Number(Math.max(1.8, Math.min(13, 180 / Math.max(15, aqi))).toFixed(1)),
+    weatherCondition: ranked[0].station.weatherCondition,
+    updatedAt: ranked[0].station.updatedAt,
+    desktopPos,
+    mobilePos,
+    hourlyOffset: 0,
+    aliases: [],
+    isPredicted: true,
+    predictedSources,
+  };
+}
+
+export function predictUnrecordedPlace(
+  rawQuery: string,
+  sourceStations: Station[] = STATIONS
+): Station | null {
+  const q = rawQuery.trim();
+  if (q.length < 2) return null;
+
+  const normQ = normalizeGalig(q);
+  if (!normQ) return null;
+
+  const matchedLandmark = UNRECORDED_LANDMARKS.find((lm) => {
+    const corpus = normalizeGalig([lm.name, ...lm.aliases].join(' '));
+    return normQ
+      .split(' ')
+      .filter(Boolean)
+      .every((tok) => corpus.includes(tok));
+  });
+
+  if (matchedLandmark) {
+    return predictPollutionAtMapPoint(
+      matchedLandmark.desktopPos,
+      matchedLandmark.mobilePos,
+      matchedLandmark.name,
+      matchedLandmark.districtHint,
+      sourceStations
+    );
+  }
+
+  let desktopPos = { top: 49, left: 48 };
+  let mobilePos = { top: 47, left: 47 };
+  let hint = 'Улаанбаатар хот';
+
+  if (/hoid|khoid|хойд|zuslan|зуслан|sanzai|санзай/.test(normQ)) {
+    desktopPos = { top: 22, left: 48 };
+    mobilePos = { top: 18, left: 48 };
+    hint = 'Хойд бүсийн таамаг';
+  } else if (/omno|urd|урд|өмнө|bogd|богд|uul|уул/.test(normQ)) {
+    desktopPos = { top: 74, left: 48 };
+    mobilePos = { top: 76, left: 48 };
+    hint = 'Урд бүсийн таамаг';
+  } else if (/baruun|баруун|22|tovchoo/.test(normQ)) {
+    desktopPos = { top: 48, left: 22 };
+    mobilePos = { top: 48, left: 18 };
+    hint = 'Баруун бүсийн таамаг';
+  } else if (/zuun|зүүн|tsetsen/.test(normQ)) {
+    desktopPos = { top: 49, left: 74 };
+    mobilePos = { top: 49, left: 78 };
+    hint = 'Зүүн бүсийн таамаг';
+  } else {
+    let hash = 0;
+    for (let i = 0; i < normQ.length; i++) {
+      hash = (hash * 31 + normQ.charCodeAt(i)) % 1000;
+    }
+    const offsetX = (hash % 24) - 12;
+    const offsetY = ((hash >> 3) % 20) - 10;
+    desktopPos = {
+      top: Math.max(24, Math.min(76, 49 + offsetY)),
+      left: Math.max(22, Math.min(78, 49 + offsetX)),
+    };
+    mobilePos = { ...desktopPos };
+  }
+
+  const displayTitle = q.charAt(0).toUpperCase() + q.slice(1);
+  return predictPollutionAtMapPoint(desktopPos, mobilePos, displayTitle, hint, sourceStations);
+}
+
+export const AQI_SCALE_SEGMENTS: Array<{
+  id: AqiTierId;
+  label: string;
+  range: string;
+  barClass: string;
+}> = [
+  { id: 'good', label: 'Сайн', range: '0–50', barClass: 'bg-aqi-good' },
+  { id: 'moderate', label: 'Дунд', range: '51–100', barClass: 'bg-aqi-moderate' },
+  { id: 'sensitive', label: 'Мэдрэг', range: '101–150', barClass: 'bg-aqi-sensitive' },
+  { id: 'unhealthy', label: 'Сөрөг', range: '151–200', barClass: 'bg-aqi-unhealthy' },
+  { id: 'very_unhealthy', label: 'Маш муу', range: '201–300', barClass: 'bg-neon-magenta' },
+  { id: 'hazardous', label: 'Аюултай', range: '300+', barClass: 'bg-aqi-hazardous' },
+];
+
+export function getAqiTier(aqi: number): AqiTierInfo {
+  if (aqi <= 50) {
+    return {
+      id: 'good',
+      shortLabel: 'Сайн',
+      fullLabel: 'Агаар цэвэр · Сайн',
+      pinBgClass: 'bg-aqi-good',
+      pinTextClass: 'text-[#052814]',
+      neonPinClass: 'aqi-pin-good',
+      dotColorHex: '#00FF9D',
+      neonTextClass: 'text-vivid-lime-text',
+      neonCardBorderClass: 'border-vivid-lime/55 neon-glow-lime',
+      badgeClass:
+        'bg-vivid-lime/15 text-vivid-lime-text border-vivid-lime/50 dark:shadow-[0_0_12px_rgba(0,255,157,0.2)]',
+      canvasGradientClass: 'from-surface-container-lowest via-surface to-surface-dim',
+      headerTextClass: 'text-on-surface',
+      subHeaderTextClass: 'text-on-surface-variant',
+    };
+  }
+  if (aqi <= 100) {
+    return {
+      id: 'moderate',
+      shortLabel: 'Дунд',
+      fullLabel: 'Дунд зэрэг',
+      pinBgClass: 'bg-glowing-amber',
+      pinTextClass: 'text-[#291800]',
+      neonPinClass: 'aqi-pin-moderate',
+      dotColorHex: '#FFB800',
+      neonTextClass: 'text-glowing-amber-text',
+      neonCardBorderClass: 'border-glowing-amber/55 neon-glow-amber',
+      badgeClass:
+        'bg-glowing-amber/15 text-glowing-amber-text border-glowing-amber/50 dark:shadow-[0_0_12px_rgba(255,184,0,0.2)]',
+      canvasGradientClass: 'from-surface-container-lowest via-surface to-surface-dim',
+      headerTextClass: 'text-on-surface',
+      subHeaderTextClass: 'text-on-surface-variant',
+    };
+  }
+  if (aqi <= 150) {
+    return {
+      id: 'sensitive',
+      shortLabel: 'Мэдрэг',
+      fullLabel: 'Мэдрэг бүлэгт сөрөг',
+      pinBgClass: 'bg-aqi-sensitive',
+      pinTextClass: 'text-white',
+      neonPinClass: 'aqi-pin-sensitive',
+      dotColorHex: '#FF6B00',
+      neonTextClass: 'text-glowing-amber-text',
+      neonCardBorderClass: 'border-aqi-sensitive/55 neon-glow-amber',
+      badgeClass:
+        'bg-aqi-sensitive/15 text-[#c2410c] dark:text-[#ff9a42] border-aqi-sensitive/55 dark:shadow-[0_0_12px_rgba(255,107,0,0.22)]',
+      canvasGradientClass: 'from-surface-container-lowest via-surface to-surface-dim',
+      headerTextClass: 'text-on-surface',
+      subHeaderTextClass: 'text-on-surface-variant',
+    };
+  }
+  if (aqi <= 200) {
+    return {
+      id: 'unhealthy',
+      shortLabel: 'Сөрөг',
+      fullLabel: 'Эрүүл мэндэд сөрөг',
+      pinBgClass: 'bg-aqi-unhealthy',
+      pinTextClass: 'text-white',
+      neonPinClass: 'aqi-pin-unhealthy',
+      dotColorHex: '#FF007F',
+      neonTextClass: 'text-neon-magenta-text',
+      neonCardBorderClass: 'border-neon-magenta/55 neon-glow-magenta',
+      badgeClass:
+        'bg-aqi-unhealthy/15 text-neon-magenta-text border-aqi-unhealthy/55 dark:shadow-[0_0_14px_rgba(255,0,60,0.25)]',
+      canvasGradientClass: 'from-surface-container-lowest via-surface to-surface-dim',
+      headerTextClass: 'text-on-surface',
+      subHeaderTextClass: 'text-on-surface-variant',
+    };
+  }
+  return {
+    id: 'very_unhealthy',
+    shortLabel: 'Маш муу',
+    fullLabel: 'Эрүүл мэндэд маш сөрөг',
+    pinBgClass: 'bg-aqi-hazardous',
+    pinTextClass: 'text-white',
+    neonPinClass: 'aqi-pin-hazardous',
+    dotColorHex: '#9D00FF',
+    neonTextClass: 'text-deep-violet-text',
+    neonCardBorderClass: 'border-deep-violet/60 neon-glow-violet',
+    badgeClass:
+      'bg-deep-violet/15 text-deep-violet-text border-deep-violet/55 dark:shadow-[0_0_14px_rgba(157,0,255,0.28)]',
+    canvasGradientClass: 'from-surface-container-lowest via-surface to-surface-dim',
+    headerTextClass: 'text-on-surface',
+    subHeaderTextClass: 'text-on-surface-variant',
+  };
+}
+
+export interface PersonalizedAssessment {
+  verdict: 'safe' | 'caution' | 'avoid';
+  verdictLabel: string;
+  verdictBadgeClass: string;
+  maskLevel: 'none' | 'recommended' | 'mandatory';
+  maskHeadline: string;
+  maskDetail: string;
+  safeLimit: number;
+  dangerLimit: number;
+  summaryAdvice: string;
+  adviceItems: [string, string, string];
+  warningText: string;
+  stayLimitText: string;
+  activeConditionLabels: string[];
+}
+
+export function evaluateForMedicalProfile(
+  station: Station,
+  conditions: MedicalConditionId[]
+): PersonalizedAssessment {
+  const active: MedicalConditionId[] = conditions.filter((c) => c !== 'none');
+  const matchedOptions =
+    active.length > 0 ? MEDICAL_CONDITIONS.filter((m) => active.includes(m.id)) : [];
+  const selectedOptions = matchedOptions.length > 0 ? matchedOptions : [MEDICAL_CONDITIONS[0]];
+
+  const safeLimit = Math.min(...selectedOptions.map((m) => m.safeLimit));
+  const dangerLimit = Math.min(...selectedOptions.map((m) => m.dangerLimit));
+
+  const hasAsthma = active.includes('asthma');
+  const hasHeart = active.includes('heart');
+  const hasRespiratory = active.includes('respiratory');
+  const hasAllergy = active.includes('allergy');
+  const hasPregnancy = active.includes('pregnancy');
+  const hasFamily = active.includes('sensitive_family');
+  const hasAnyMedical = active.length > 0;
+
+  let verdict: 'safe' | 'caution' | 'avoid';
+  let verdictLabel: string;
+  let verdictBadgeClass: string;
+
+  if (station.aqi <= safeLimit) {
+    verdict = 'safe';
+    verdictLabel = hasAnyMedical ? 'Таны биед тохиромжтой' : 'Тохиромжтой';
+    verdictBadgeClass =
+      'bg-vivid-lime/15 text-vivid-lime-text border-vivid-lime/50';
+  } else if (station.aqi <= dangerLimit) {
+    verdict = 'caution';
+    verdictLabel = hasAnyMedical ? 'Болгоомжтой зорчих' : 'Анхаарах';
+    verdictBadgeClass =
+      'bg-glowing-amber/15 text-glowing-amber-text border-glowing-amber/50';
+  } else {
+    verdict = 'avoid';
+    verdictLabel = hasAnyMedical ? 'Эрүүл мэндэд эрсдэлтэй' : 'Татгалзах';
+    verdictBadgeClass =
+      'bg-aqi-unhealthy/15 text-neon-magenta-text border-aqi-unhealthy/50';
+  }
+
+  let maskLevel: 'none' | 'recommended' | 'mandatory' = 'none';
+  let maskHeadline = 'Маск шаардлагагүй';
+  let maskDetail = 'Агаар цэвэр байна. Хүйтэн үед энгийн дулаан ороолт хангалттай.';
+
+  if (verdict === 'avoid' || station.aqi >= 150) {
+    maskLevel = 'mandatory';
+    maskHeadline = 'N95 / FFP2 маск ЗААВАЛ зүү!';
+    maskDetail =
+      'Нарийн ширхэгт PM2.5 тоосонцор аюултай түвшинд тул энгийн даавуун маск хамгаалахгүй — зөвхөн N95 эсвэл KN95 шүүлтүүртэй маск нягт зүүнэ үү.';
+  } else if (verdict === 'caution' || station.aqi > 80) {
+    maskLevel = 'recommended';
+    maskHeadline = 'N95 / KN95 маск зүүхийг зөвлөнө';
+    maskDetail =
+      'Гадуур удаан алхах эсвэл хүүхэд, эмзэг хүмүүстэй явах бол PM2.5 шүүгчтэй маск зүүгээрэй.';
+  }
+
+  let summaryAdvice = '';
+  let adviceItems: [string, string, string];
+  let warningText = '';
+  let stayLimitText = '';
+
+  if (verdict === 'safe') {
+    stayLimitText = 'Хугацааны хязгаарлалтгүй';
+    summaryAdvice = hasAnyMedical
+      ? `${station.name} нь таны эрүүл мэндийн нөхцөлд аюулгүй түвшинд байна.`
+      : 'Агаарын чанар сайн байна. Гадаа чөлөөтэй зорчиж болно.';
+    adviceItems = [
+      `${station.name} орчимд гадаа алхах, хүүхэд тоглуулахад таатай (AQI ${station.aqi}).`,
+      hasAsthma || hasRespiratory
+        ? 'Гэсэн хэдий ч хүйтэн агаарт амьсгалаа бүлээцүүлэхийн тулд хөнгөн ороолт эсвэл маск хэрэглээрэй.'
+        : 'Хөнгөн алхалт болон агаар салхинд гарахыг санал болгож байна.',
+      'Оройн оргил цагаар (19:00–22:00) агаар өтгөрөхийг анзаараарай.',
+    ];
+    warningText = 'Одоогоор таны эрүүл мэндийн горимд ноцтой эрсдэл илрээгүй байна.';
+  } else if (verdict === 'caution') {
+    stayLimitText = hasAnyMedical ? 'Гадаа 30–45 мин' : 'Гадаа 1–2 цаг';
+    if (hasAsthma || hasRespiratory) {
+      summaryAdvice = 'N95 маск зүү! Астма/амьсгалын зам цочрох магадлалтай.';
+      adviceItems = [
+        'Гадаа гарахдаа ЗААВАЛ N95 эсвэл KN95 шүүлтүүртэй маск нягт зүүнэ үү.',
+        'Яаралтай тусламжийн амьсгалын цацлага (ингалятор)-аа биедээ авч яв.',
+        `${station.crowdLevel === 'Маш их' ? 'Олон хүнтэй, утаатай орчинд 30 минутаас илүү бүү саат.' : 'Хурдан алхах, гүйх зэрэг амьсгалын ачааллаас зайлсхий.'}`,
+      ];
+      warningText = 'Үгүй бол: Амьсгал давчдах, ханиалгах болон гуурсан хоолойн агшилт үүсч болзошгүй.';
+    } else if (hasHeart) {
+      summaryAdvice = 'N95 маск зүүж, дулаан яв. Хүйтэн ба тоосонцор зүрхний ачааллыг нэмэгдүүлнэ.';
+      adviceItems = [
+        'Гадаа гарахдаа N95 шүүлтүүртэй маск зүүж амьсгалаа хамгаална уу.',
+        'Өгсүүр газар хурдан алхах болон хүнд зүйл өргөхөөс татгалз.',
+        'Зорих газраа аль болох машинаар буюу дотор замаар зорч.',
+      ];
+      warningText = 'Үгүй бол: Цусны даралт хэлбэлзэх болон зүрхний хэм алдагдах эрсдэлтэй.';
+    } else if (hasPregnancy || hasFamily) {
+      summaryAdvice = 'N95 маск зүү! Эмзэг бүлгийн хамгаалалт шаардлагатай.';
+      adviceItems = [
+        'Гадуур явах зайлшгүй шаардлагатай бол N95 маск тогтмол зүү.',
+        'Хүүхэд, ахмад настан болон жирэмсэн эхийг замын утаанаас хол байлга.',
+        'Ил задгай гадаах бүсээс илүү Зайсан, Гачуурт эсвэл дотор орчныг сонго.',
+      ];
+      warningText = 'Үгүй бол: Нарийн ширхэгт PM2.5 тоосонцор цус, амьсгалын системд нөлөөлнө.';
+    } else if (hasAllergy) {
+      summaryAdvice = 'Шүүлтүүртэй маск зүү! Тоосонцор ба утааны харшил сэдрэх түвшин.';
+      adviceItems = [
+        'N95/KN95 амны хаалт зүүж, гаднаас орж ирээд нүүр гараа угаа.',
+        'Нүд болон хамрын салст хуурайшихаас сэргийлж чийгшүүлэх дусаалга хэрэглэ.',
+        'Салхины хурд бага үед олон хүнтэй төв гудамжаар удаан бүү яв.',
+      ];
+      warningText = 'Үгүй бол: Хамар битүүрэх, нүд улайх, харшлын урвал эрчимжиж болно.';
+    } else {
+      summaryAdvice = 'N95 маск зүүхийг зөвлөнө. Удаан хугацаагаар гадаа бүү бай.';
+      adviceItems = [
+        'Гадуур удаан явах бол N95/KN95 шүүлтүүртэй маск зүүнэ үү.',
+        'Төв замын утаа ихтэй хэсгээр гүйх, хүнд дасгал хийхээс зайлсхий.',
+        'Өрөөндөө агаар цэвэршүүлэгч ажиллуулж цонхоо хаалттай байлга.',
+      ];
+      warningText = 'Үгүй бол: Толгой өвдөх эсвэл хоолой аргах шинж илэрч магадгүй.';
+    }
+  } else {
+    stayLimitText = hasAnyMedical ? 'Гадаа гарахыг хориглоно' : 'Дээд тал нь 15–20 мин';
+    if (hasAsthma || hasRespiratory) {
+      summaryAdvice = 'АЮУЛТАЙ бүс! Гадаа бүү гар, зайлшгүй бол ЗААВАЛ N95 маск зүү.';
+      adviceItems = [
+        'Хэрэв зайлшгүй гарах бол N95 / FFP2 маск заавал нягт зүүж, эмээ бэлэн байлга.',
+        `${station.name} (AQI ${station.aqi}) орчимд гадаа явахгүй байхыг хатуу зөвлөж байна.`,
+        'Цэвэр агаартай Гачуурт (28), Зайсан (38), Нисэх (42) чиглэлийг сонго.',
+      ];
+      warningText = 'Үгүй бол: Амьсгалын замын хурц сэдрэлт болон багтрааны довтолгоо үүсэх өндөр эрсдэлтэй.';
+    } else if (hasHeart) {
+      summaryAdvice = 'Зүрх судасны эрсдэл ӨНДӨР. Зайлшгүй гарах бол N95 маск ЗААВАЛ зүү.';
+      adviceItems = [
+        'Гадаа гарах шаардлагатай бол N95 / FFP2 маск заавал зүүж хүйтэн утаанаас хамгаал.',
+        `${station.name} орчимд гадаа алхах болон биеийн ачаалал авахыг зогсоо.`,
+        'Цонхоо бүрэн битүүмжилж, агаар цэвэршүүлэгч дээд горимд ажиллуул.',
+      ];
+      warningText = 'Үгүй бол: Цусны даралт огцом ихсэх, зүрхний ачаалал хэт нэмэгдэх аюултай.';
+    } else if (hasPregnancy || hasFamily) {
+      summaryAdvice = 'Эмзэг бүлэгт маш сөрөг! Гадуур явах бол N95 маск ЗААВАЛ зүү.';
+      adviceItems = [
+        'Жирэмсэн эх, хүүхэд, ахмад настныг гадаа гаргахгүй байх; гарвал заавал N95 маск зүү.',
+        'Боломжтой бол Зайсан эсвэл Гачуурт зэрэг цэвэр агаартай бүс рүү шилж.',
+        'Дотор орчинд HEPA шүүлтүүр болон чийгшүүлэгч ажиллуул.',
+      ];
+      warningText = 'Үгүй бол: Ургийн болон хүүхдийн амьсгалын замд сөрөг нөлөө үзүүлэх эрсдэлтэй.';
+    } else {
+      summaryAdvice = 'АЮУЛТАЙ түвшин! Гадаа удаан бүү бай, ЗААВАЛ N95 маск зүү.';
+      adviceItems = [
+        'Гадаа гарахдаа ЗААВАЛ N95 / FFP2 стандартын шүүлтүүртэй амны хаалт зүү.',
+        'Гадаа дасгал хийх болон удаан алхахаас бүрэн зайлсхий.',
+        'Цонхоо хаалттай байлгаж, агаар шүүгч ажиллуул.',
+      ];
+      warningText = 'Үгүй бол: Амьсгалын зам болон зүрх судасны ачаалал нэмэгдэнэ.';
+    }
+  }
+
+  return {
+    verdict,
+    verdictLabel,
+    verdictBadgeClass,
+    maskLevel,
+    maskHeadline,
+    maskDetail,
+    safeLimit,
+    dangerLimit,
+    summaryAdvice,
+    adviceItems,
+    warningText,
+    stayLimitText,
+    activeConditionLabels: active.length > 0 ? selectedOptions.map((o) => o.label) : [],
+  };
+}
+
+export function getHourlySeriesForStation(station: Station): HourlyPoint[] {
+  if (station.liveHourly && station.liveHourly.length > 0) {
+    return station.liveHourly;
+  }
+  const pattern = [
+    { hour: '00:00', mult: 1.22, tempDelta: -5, windDelta: -1 },
+    { hour: '02:00', mult: 1.18, tempDelta: -6, windDelta: -1 },
+    { hour: '04:00', mult: 1.05, tempDelta: -7, windDelta: -1 },
+    { hour: '06:00', mult: 0.96, tempDelta: -6, windDelta: 0 },
+    { hour: '08:00', mult: 1.14, tempDelta: -4, windDelta: 0 },
+    { hour: '10:00', mult: 1.06, tempDelta: -2, windDelta: 1 },
+    { hour: '12:00', mult: 0.95, tempDelta: 0, windDelta: 1 },
+    { hour: '14:00', mult: 1.0, tempDelta: 1, windDelta: 0 },
+    { hour: '16:00', mult: 1.08, tempDelta: -1, windDelta: 0 },
+    { hour: '18:00', mult: 1.24, tempDelta: -3, windDelta: -1 },
+    { hour: '20:00', mult: 1.32, tempDelta: -4, windDelta: -1 },
+    { hour: '22:00', mult: 1.28, tempDelta: -5, windDelta: -1 },
+  ];
+
+  return pattern.map((p) => {
+    const aqi = Math.max(12, Math.round(station.aqi * p.mult + station.hourlyOffset * 0.3));
+    const pm25 = Math.max(4, Math.round(station.pm25 * p.mult));
+    const temp = station.temp + p.tempDelta;
+    const wind = Math.max(1, station.wind + p.windDelta);
+    return { hour: p.hour, aqi, pm25, temp, wind };
+  });
+}
+
+export function getWeeklyForecastForStation(station: Station): DailyForecast[] {
+  if (station.liveWeekly && station.liveWeekly.length > 0) {
+    return station.liveWeekly;
+  }
+  const dayNames = ['Ням', 'Даваа', 'Мягмар', 'Лхагва', 'Пүрэв', 'Баасан', 'Бямба'];
+  const todayIdx = new Date().getDay();
+  const basePattern = [
+    { cond: station.weatherCondition, dHigh: 0, dLow: -9, wDelta: 0, aqiMult: 1.0 },
+    { cond: 'Цэлмэг, хүйтэн', dHigh: 1, dLow: -10, wDelta: 1, aqiMult: 0.88 },
+    { cond: 'Ялимгүй цас', dHigh: -2, dLow: -11, wDelta: 2, aqiMult: 0.72 },
+    { cond: 'Цэлмэг', dHigh: -3, dLow: -12, wDelta: 1, aqiMult: 0.82 },
+    { cond: 'Үүлэрхэг', dHigh: 0, dLow: -9, wDelta: 0, aqiMult: 1.06 },
+    { cond: 'Тогтуун', dHigh: 2, dLow: -8, wDelta: -1, aqiMult: 1.14 },
+    { cond: 'Салхитай, цэлмэг', dHigh: 1, dLow: -9, wDelta: 3, aqiMult: 0.65 },
+  ];
+
+  return basePattern.map((d, offset) => {
+    const dayLabel =
+      offset === 0 ? 'Өнөөдөр' : offset === 1 ? 'Маргааш' : dayNames[(todayIdx + offset) % 7];
+    return {
+      day: dayLabel,
+      condition: d.cond,
+      high: station.temp + d.dHigh + 2,
+      low: station.temp + d.dLow,
+      wind: Math.max(1, station.wind + d.wDelta),
+      expectedAqi: Math.max(15, Math.round(station.aqi * d.aqiMult)),
+    };
+  });
+}
+
+export function getScaleMarkerPercent(aqi: number): number {
+  const clamped = Math.max(0, Math.min(500, aqi));
+  if (clamped <= 200) {
+    return (clamped / 50) * (100 / 6);
+  }
+  if (clamped <= 300) {
+    return (4 + (clamped - 200) / 100) * (100 / 6);
+  }
+  return (5 + (clamped - 300) / 200) * (100 / 6);
+}
+
+export const VULNERABLE_GROUPS = [
+  {
+    id: 'children',
+    label: 'Хүүхэд',
+    note: 'Уушгины хөгжил эмзэг тул гадаа тоглох хугацааг хязгаарлах',
+    dotClass: 'bg-electric-cyan',
+    borderClass: 'border-electric-cyan/45 neon-glow-cyan',
+  },
+  {
+    id: 'elderly',
+    label: 'Ахмад настан',
+    note: 'Зүрх судасны ачааллаас сэргийлж дулаан дотор байх',
+    dotClass: 'bg-glowing-amber',
+    borderClass: 'border-glowing-amber/45 neon-glow-amber',
+  },
+  {
+    id: 'pregnant',
+    label: 'Жирэмсэн эх',
+    note: 'PM2.5 нарийн тоосонцроос N95 маскаар хамгаалах',
+    dotClass: 'bg-neon-magenta',
+    borderClass: 'border-neon-magenta/45 neon-glow-magenta',
+  },
+  {
+    id: 'respiratory',
+    label: 'Амьсгалын өвчтэй',
+    note: 'Эмчийн заасан эм, цацлагаа биедээ тогтмол авч явах',
+    dotClass: 'bg-deep-violet',
+    borderClass: 'border-deep-violet/55 neon-glow-violet',
+  },
+];
+
+export interface PollutantCardItem {
+  id: 'pm25' | 'pm10' | 'no2' | 'so2' | 'co' | 'o3';
+  code: string;
+  value: string;
+  unit: string;
+  statusLabel: string;
+  pct: number;
+  borderClass: string;
+  badgeClass: string;
+  textClass: string;
+  barClass: string;
+  dotColor: string;
+}
+
+export function getStationPollutants(station: Station): PollutantCardItem[] {
+  const pm25 = station.pollutants?.pm25 ?? station.pm25;
+  const pm10 = station.pollutants?.pm10 ?? Math.round(pm25 * 1.55);
+  const no2 = station.pollutants?.no2 ?? Math.max(12, Math.round(station.aqi * 0.36));
+  const so2 = station.pollutants?.so2 ?? Math.max(8, Math.round(station.aqi * 0.27));
+  const co = station.pollutants?.co ?? Number(Math.max(0.4, (station.aqi / 70)).toFixed(1));
+  const o3 = station.pollutants?.o3 ?? Math.max(18, Math.round(36 - station.aqi * 0.04));
+
+  return [
+    {
+      id: 'pm25',
+      code: 'PM2.5',
+      value: String(pm25),
+      unit: 'µg/m³',
+      statusLabel: pm25 > 75 ? 'Маш өндөр' : pm25 > 35 ? 'Өндөр' : pm25 > 15 ? 'Дунд' : 'Хэвийн',
+      pct: Math.min(96, Math.max(12, Math.round((pm25 / 110) * 100))),
+      borderClass: 'border-electric-cyan/45 neon-glow-cyan',
+      badgeClass: 'bg-electric-cyan/15 text-electric-cyan-text border-electric-cyan/40',
+      textClass: 'text-electric-cyan-text',
+      barClass: 'bg-electric-cyan',
+      dotColor: '#00F0FF',
+    },
+    {
+      id: 'pm10',
+      code: 'PM10',
+      value: String(pm10),
+      unit: 'µg/m³',
+      statusLabel: pm10 > 130 ? 'Өндөр' : pm10 > 60 ? 'Дунд' : 'Сайн',
+      pct: Math.min(95, Math.max(12, Math.round((pm10 / 200) * 100))),
+      borderClass: 'border-vivid-lime/45 neon-glow-lime',
+      badgeClass: 'bg-vivid-lime/15 text-vivid-lime-text border-vivid-lime/40',
+      textClass: 'text-vivid-lime-text',
+      barClass: 'bg-vivid-lime',
+      dotColor: '#A6FF00',
+    },
+    {
+      id: 'no2',
+      code: 'NO2',
+      value: String(no2),
+      unit: 'ppb',
+      statusLabel: no2 > 75 ? 'Өндөр' : no2 > 45 ? 'Дунд зэрэг' : 'Хэвийн',
+      pct: Math.min(92, Math.max(14, Math.round((no2 / 110) * 100))),
+      borderClass: 'border-aqi-sensitive/45 neon-glow-amber',
+      badgeClass: 'bg-aqi-sensitive/15 text-[#c2410c] dark:text-[#ff9a42] border-aqi-sensitive/45',
+      textClass: 'text-[#c2410c] dark:text-[#ff9a42]',
+      barClass: 'bg-aqi-sensitive',
+      dotColor: '#FF6B00',
+    },
+    {
+      id: 'so2',
+      code: 'SO2',
+      value: String(so2),
+      unit: 'ppb',
+      statusLabel: so2 > 55 ? 'Өндөр' : so2 > 30 ? 'Анхаарах' : 'Хэвийн',
+      pct: Math.min(92, Math.max(12, Math.round((so2 / 90) * 100))),
+      borderClass: 'border-glowing-amber/45 neon-glow-amber',
+      badgeClass: 'bg-glowing-amber/15 text-glowing-amber-text border-glowing-amber/40',
+      textClass: 'text-glowing-amber-text',
+      barClass: 'bg-glowing-amber',
+      dotColor: '#FFB800',
+    },
+    {
+      id: 'co',
+      code: 'CO',
+      value: String(co),
+      unit: 'ppm',
+      statusLabel: co > 3.5 ? 'Сөрөг' : co > 1.8 ? 'Анхаарах' : 'Хэвийн',
+      pct: Math.min(94, Math.max(12, Math.round((co / 4.5) * 100))),
+      borderClass: 'border-neon-magenta/45 neon-glow-magenta',
+      badgeClass: 'bg-neon-magenta/15 text-neon-magenta-text border-neon-magenta/40',
+      textClass: 'text-neon-magenta-text',
+      barClass: 'bg-neon-magenta',
+      dotColor: '#FF007F',
+    },
+    {
+      id: 'o3',
+      code: 'O3',
+      value: String(o3),
+      unit: 'ppb',
+      statusLabel: o3 > 65 ? 'Өндөр' : 'Хэвийн',
+      pct: Math.min(90, Math.max(15, Math.round((o3 / 90) * 100))),
+      borderClass: 'border-deep-violet/50 neon-glow-violet',
+      badgeClass: 'bg-deep-violet/15 text-deep-violet-text border-deep-violet/45',
+      textClass: 'text-deep-violet-text',
+      barClass: 'bg-deep-violet',
+      dotColor: '#9D00FF',
+    },
+  ];
+}
+
+export type StatsRange = '7d' | '1m' | '1y';
+
+export interface HistoryStatsBundle {
+  subtitle: string;
+  avgAqi: number;
+  avgPm25: number;
+  cleanHoursPct: number;
+  cleanestLabel: string;
+  dirtiestLabel: string;
+  points: Array<{ label: string; aqi: number; highlight?: 'min' | 'max' }>;
+}
+
+export function getHistoryStatsSeries(station: Station, range: StatsRange): HistoryStatsBundle {
+  const base = station.aqi;
+  const scale = Math.max(0.35, base / 145);
+
+  if (range === '1m') {
+    const raw = [
+      { label: '1-р 7х', aqi: Math.round(132 * scale) },
+      { label: '2-р 7х', aqi: Math.round(158 * scale) },
+      { label: '3-р 7х', aqi: Math.round(112 * scale) },
+      { label: '4-р 7х', aqi: Math.round(168 * scale), highlight: 'max' as const },
+      { label: '5-р 7х', aqi: Math.round(88 * scale), highlight: 'min' as const },
+      { label: 'Өнгөрсөн', aqi: Math.round(124 * scale) },
+      { label: 'Одоо', aqi: base },
+    ];
+    const avg = Math.round(raw.reduce((s, p) => s + p.aqi, 0) / raw.length);
+    const maxPt = [...raw].sort((a, b) => b.aqi - a.aqi)[0];
+    const minPt = [...raw].sort((a, b) => a.aqi - b.aqi)[0];
+    return {
+      subtitle: 'Сүүлийн 30 хоногийн агаарын чанарын дундаж',
+      avgAqi: avg,
+      avgPm25: aqiToPm25(avg),
+      cleanHoursPct: Math.max(18, Math.min(92, Math.round(100 - avg * 0.42))),
+      cleanestLabel: `${minPt.label} • AQI ${minPt.aqi}`,
+      dirtiestLabel: `${maxPt.label} • AQI ${maxPt.aqi}`,
+      points: raw,
+    };
+  }
+
+  if (range === '1y') {
+    const raw = [
+      { label: 'Хавар', aqi: Math.round(86 * scale) },
+      { label: 'Зун', aqi: Math.round(36 * scale), highlight: 'min' as const },
+      { label: 'Намар', aqi: Math.round(74 * scale) },
+      { label: '11 сар', aqi: Math.round(144 * scale) },
+      { label: '12 сар', aqi: Math.round(188 * scale), highlight: 'max' as const },
+      { label: '1 сар', aqi: Math.round(176 * scale) },
+      { label: 'Одоо', aqi: base },
+    ];
+    const avg = Math.round(raw.reduce((s, p) => s + p.aqi, 0) / raw.length);
+    const maxPt = [...raw].sort((a, b) => b.aqi - a.aqi)[0];
+    const minPt = [...raw].sort((a, b) => a.aqi - b.aqi)[0];
+    return {
+      subtitle: 'Жилийн улирлын агаарын чанарын хэлбэлзэл',
+      avgAqi: avg,
+      avgPm25: aqiToPm25(avg),
+      cleanHoursPct: Math.max(28, Math.min(94, Math.round(100 - avg * 0.38))),
+      cleanestLabel: `${minPt.label} • AQI ${minPt.aqi}`,
+      dirtiestLabel: `${maxPt.label} • AQI ${maxPt.aqi}`,
+      points: raw,
+    };
+  }
+
+  // 7 хоног (7 days)
+  const raw = [
+    { label: 'Дав', aqi: Math.max(16, Math.round(95 * scale)) },
+    { label: 'Мяг', aqi: Math.max(18, Math.round(132 * scale)) },
+    { label: 'Лха', aqi: Math.max(18, Math.round(114 * scale)) },
+    { label: 'Пүр', aqi: Math.max(22, Math.round(196 * scale)), highlight: 'max' as const },
+    { label: 'Баа', aqi: Math.max(20, Math.round(140 * scale)) },
+    { label: 'Бям', aqi: Math.max(14, Math.round(42 * scale)), highlight: 'min' as const },
+    { label: 'Ням', aqi: base },
+  ];
+  const avg = Math.round(raw.reduce((s, p) => s + p.aqi, 0) / raw.length);
+  const maxPt = [...raw].sort((a, b) => b.aqi - a.aqi)[0];
+  const minPt = [...raw].sort((a, b) => a.aqi - b.aqi)[0];
+  return {
+    subtitle: 'Сүүлийн 7 хоногийн агаарын чанарын индекс',
+    avgAqi: avg,
+    avgPm25: aqiToPm25(avg),
+    cleanHoursPct: Math.max(18, Math.min(94, Math.round(100 - avg * 0.44))),
+    cleanestLabel: `${minPt.label} • AQI ${minPt.aqi}`,
+    dirtiestLabel: `${maxPt.label} • AQI ${maxPt.aqi}`,
+    points: raw,
+  };
+}
