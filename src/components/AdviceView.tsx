@@ -12,6 +12,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
 import {
@@ -34,19 +35,19 @@ interface AdviceViewProps {
 const CHECKLIST_ITEMS = [
   {
     id: 'mask',
-    label: 'N95 / FFP2 маск зүүсэн',
+    label: 'Утаа ихтэй цагаар гадаа удаан гараагүй',
     borderClass: 'border-electric-cyan/45',
     checkClass: 'bg-electric-cyan border-electric-cyan text-[#0f172a]',
   },
   {
     id: 'purifier',
-    label: 'Агаар шүүгч асаасан',
+    label: 'Өрөөгөө чийгтэй цэвэрлэж, бүлээн ус уусан',
     borderClass: 'border-vivid-lime/45',
     checkClass: 'bg-vivid-lime border-vivid-lime text-[#0f172a]',
   },
   {
     id: 'windows',
-    label: 'Цонх хаалттай байлгасан',
+    label: 'Утаа өтгөрөхөд цонхоо хаалттай байлгасан',
     borderClass: 'border-deep-violet/45',
     checkClass: 'bg-deep-violet border-deep-violet text-white',
   },
@@ -220,23 +221,85 @@ export function AdviceView({
   const ringCircumference = 2 * Math.PI * ringRadius;
   const ringOffset = ringCircumference - (exposurePct / 100) * ringCircumference;
 
-  const [aiQuestion, setAiQuestion] = useState('');
-  const [aiAdvice, setAiAdvice] = useState<string | null>(null);
+  interface SavedAiAdviceItem {
+    id: string;
+    question: string;
+    answer: string;
+    stationName: string;
+    aqi: number;
+  }
+
+  const ADVICE_HISTORY_KEY = 'ub_air_ai_advice_history_v1';
+  const ADVICE_DRAFT_KEY = 'ub_air_ai_advice_draft_v1';
+
+  const [aiQuestion, setAiQuestion] = useState<string>(() => {
+    try {
+      return localStorage.getItem(ADVICE_DRAFT_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
+  const [aiHistory, setAiHistory] = useState<SavedAiAdviceItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(ADVICE_HISTORY_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed
+            .filter(
+              (item): item is SavedAiAdviceItem =>
+                Boolean(item) &&
+                typeof item.id === 'string' &&
+                typeof item.question === 'string' &&
+                typeof item.answer === 'string'
+            )
+            .slice(0, 8);
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
   const [aiLoading, setAiLoading] = useState(false);
   const [aiNotice, setAiNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ADVICE_DRAFT_KEY, aiQuestion);
+    } catch {
+      // ignore
+    }
+  }, [aiQuestion]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ADVICE_HISTORY_KEY, JSON.stringify(aiHistory.slice(0, 8)));
+    } catch {
+      // ignore
+    }
+  }, [aiHistory]);
 
   const conditionLabels = medicalConditions
     .filter((id) => id !== 'none')
     .map((id) => MEDICAL_CONDITIONS.find((m) => m.id === id)?.label ?? id);
 
   const requestAiAdvice = async (customQ?: string) => {
+    const questionText = (customQ ?? aiQuestion).trim();
+    const displayQuestion =
+      questionText || `${selectedStation.name} (AQI ${selectedStation.aqi}) · Өнөөдрийн зөвлөгөө`;
+    const itemId = `adv_${Date.now()}`;
+
     setAiLoading(true);
     setAiNotice(null);
+    if (questionText) setAiQuestion('');
+
     try {
       const response = await fetch('/api/ai/advice', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          stream: true,
           selectedStation: {
             name: selectedStation.name,
             fullDistrict: selectedStation.fullDistrict,
@@ -248,9 +311,58 @@ export function AdviceView({
           },
           medicalConditions: conditionLabels,
           stayLimitText: assessment.stayLimitText,
-          customQuestion: customQ ?? aiQuestion,
+          customQuestion: questionText,
         }),
       });
+
+      const contentType = response.headers.get('content-type') || '';
+
+      if (response.ok && contentType.includes('text/plain') && response.body) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let accumulated = '';
+        let inserted = false;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const chunkText = decoder.decode(value, { stream: true });
+          if (!chunkText) continue;
+          accumulated += chunkText;
+          if (!inserted) {
+            inserted = true;
+            setAiHistory((prev) => [
+              {
+                id: itemId,
+                question: displayQuestion,
+                answer: accumulated,
+                stationName: selectedStation.name,
+                aqi: selectedStation.aqi,
+              },
+              ...prev.slice(0, 7),
+            ]);
+          } else {
+            const snapshot = accumulated;
+            setAiHistory((prev) =>
+              prev.map((item) => (item.id === itemId ? { ...item, answer: snapshot } : item))
+            );
+          }
+        }
+
+        const flush = decoder.decode();
+        if (flush) {
+          accumulated += flush;
+          const snapshot = accumulated;
+          setAiHistory((prev) =>
+            prev.map((item) => (item.id === itemId ? { ...item, answer: snapshot } : item))
+          );
+        }
+
+        if (!accumulated.trim()) {
+          setAiNotice('AI зөвлөгөө авч чадсангүй. Дахин оролдоно уу.');
+        }
+        return;
+      }
 
       const parsed = await safeParseJson<{
         advice?: string;
@@ -276,8 +388,16 @@ export function AdviceView({
         setAiNotice(data.error || 'AI зөвлөгөө авч чадсангүй.');
         return;
       }
-      setAiAdvice(data.advice);
-      if (customQ) setAiQuestion('');
+      setAiHistory((prev) => [
+        {
+          id: itemId,
+          question: displayQuestion,
+          answer: data.advice as string,
+          stationName: selectedStation.name,
+          aqi: selectedStation.aqi,
+        },
+        ...prev.slice(0, 7),
+      ]);
     } catch {
       setAiNotice('Сүлжээний холболтоо шалгаад дахин оролдоно уу.');
     } finally {
@@ -366,8 +486,8 @@ export function AdviceView({
             <div className="flex flex-col gap-2 min-w-0">
               <p className="text-xs leading-relaxed text-on-surface-variant">
                 {checkedProtection.includes('mask')
-                  ? 'N95 маск зүүснээр нарийн тоосонцрын өртөлтийг ~58% бууруулж байна.'
-                  : 'N95 маск зүүвэл амьсгалын замын өртөлтийг эрс бууруулна.'}
+                  ? 'Оргил утаатай цагаар гадаа гараагүй тул амьсгалын замын ачаалал мэдэгдэхүйц буурлаа.'
+                  : 'Утаа ихтэй цагаар гадаа байх хугацаагаа багасгах нь эрүүл мэндийн эрсдэлийг хамгийн их бууруулна.'}
               </p>
               <div className="flex items-center gap-2">
                 <button
@@ -483,21 +603,21 @@ export function AdviceView({
         </div>
       </section>
 
-      {/* Prominent Mask Recommendation Card */}
+      {/* Personalized Disease + Today's AQI Health Action Card */}
       <section
         className={`rounded-2xl border p-4 flex items-start gap-3 ${
-          assessment.maskLevel === 'mandatory'
+          assessment.alertLevel === 'high'
             ? 'bg-aqi-unhealthy/12 border-hot-coral/50 glow-urgent text-neon-magenta-text'
-            : assessment.maskLevel === 'recommended'
+            : assessment.alertLevel === 'moderate'
             ? 'bg-glowing-amber/12 border-glowing-amber/50 neon-glow-amber text-glowing-amber-text'
             : 'bg-surface-container-low border-vivid-lime/40 text-vivid-lime-text'
         }`}
       >
         <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />
         <div>
-          <h2 className="text-sm font-bold">{assessment.maskHeadline}</h2>
+          <h2 className="text-sm font-bold">{assessment.actionHeadline}</h2>
           <p className="text-xs mt-0.5 leading-relaxed text-on-surface-variant">
-            {assessment.maskDetail}
+            {assessment.actionDetail}
           </p>
         </div>
       </section>
@@ -656,14 +776,45 @@ export function AdviceView({
           </div>
         )}
 
-        {aiAdvice && (
-          <div className="bg-surface-container border border-electric-cyan/40 rounded-xl p-4 flex items-start gap-3">
-            <div className="w-8 h-8 rounded-lg bg-electric-cyan/15 border border-electric-cyan/40 text-electric-cyan-text flex items-center justify-center shrink-0">
-              <Bot className="w-4 h-4" aria-hidden="true" />
+        {aiHistory.length > 0 && (
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                Хадгалсан хүсэлт ба хариулт ({aiHistory.length})
+              </span>
+              <button
+                type="button"
+                disabled={aiLoading}
+                onClick={() => setAiHistory([])}
+                className="text-[11px] font-semibold text-on-surface-variant hover:text-hot-coral-text inline-flex items-center gap-1 cursor-pointer disabled:opacity-45"
+              >
+                <Trash2 className="w-3 h-3" aria-hidden="true" />
+                <span>Цэвэрлэх</span>
+              </button>
             </div>
-            <div className="text-sm leading-relaxed text-on-surface whitespace-pre-wrap">
-              {aiAdvice}
-            </div>
+            {aiHistory.map((item) => (
+              <div
+                key={item.id}
+                className="bg-surface-container border border-electric-cyan/40 rounded-xl p-4 flex flex-col gap-2"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-bold text-electric-cyan-text truncate">
+                    {item.question}
+                  </span>
+                  <span className="shrink-0 text-[11px] text-on-surface-variant tabular-nums">
+                    {item.stationName} · AQI {item.aqi}
+                  </span>
+                </div>
+                <div className="flex items-start gap-3">
+                  <div className="w-7 h-7 rounded-lg bg-electric-cyan/15 border border-electric-cyan/40 text-electric-cyan-text flex items-center justify-center shrink-0 mt-0.5">
+                    <Bot className="w-3.5 h-3.5" aria-hidden="true" />
+                  </div>
+                  <div className="text-sm leading-relaxed text-on-surface whitespace-pre-wrap">
+                    {item.answer}
+                  </div>
+                </div>
+              </div>
+            ))}
           </div>
         )}
       </section>

@@ -91,9 +91,9 @@ app.get('/api/live-aqi', async (req: Request, res: Response) => {
     return;
   }
 
-  // Coordinates: UB Center, Bayankhoshuu/SKhD, Bayanzurkh East, Zaisan/Khan-Uul, Nalaikh, Baganuur
+  // Coordinates: UB Center, Bayankhoshuu/SKhD, Bayanzurkh East, Zaisan/Khan-Uul, Nalaikh, Baganuur, Bagakhangai
   const aqUrl =
-    'https://air-quality-api.open-meteo.com/v1/air-quality?latitude=47.9188,47.9598,47.9167,47.8842,47.7681,47.7819&longitude=106.9176,106.8050,106.9700,106.9154,107.2606,108.3522&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide,ozone&hourly=us_aqi,pm2_5&timezone=Asia%2FUlaanbaatar&forecast_days=1';
+    'https://air-quality-api.open-meteo.com/v1/air-quality?latitude=47.9188,47.9598,47.9167,47.8842,47.7681,47.7819,47.3490&longitude=106.9176,106.8050,106.9700,106.9154,107.2606,108.3522,107.4840&current=us_aqi,pm2_5,pm10,nitrogen_dioxide,sulphur_dioxide,carbon_monoxide,ozone&hourly=us_aqi,pm2_5&timezone=Asia%2FUlaanbaatar&forecast_days=1';
   const weatherUrl =
     'https://api.open-meteo.com/v1/forecast?latitude=47.9188&longitude=106.9176&current=temperature_2m,apparent_temperature,relative_humidity_2m,surface_pressure,wind_speed_10m,wind_direction_10m,weather_code&hourly=temperature_2m,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,wind_speed_10m_max&timezone=Asia%2FUlaanbaatar&forecast_days=7';
 
@@ -189,11 +189,13 @@ app.post('/api/ai/chat', async (req: Request, res: Response) => {
       selectedStation,
       medicalConditions,
       stationsSummary,
+      stream,
     } = req.body as {
       messages?: ChatMessageInput[];
       selectedStation?: StationSnapshot;
       medicalConditions?: string[];
       stationsSummary?: Array<{ name: string; aqi: number; crowdLevel?: string; category?: string }>;
+      stream?: boolean;
     };
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
@@ -204,14 +206,14 @@ app.post('/api/ai/chat', async (req: Request, res: Response) => {
     const cleanSpots = (stationsSummary ?? [])
       .filter((s) => s.aqi <= 75)
       .sort((a, b) => a.aqi - b.aqi)
-      .slice(0, 6)
+      .slice(0, 5)
       .map((s) => `${s.name} (AQI ${s.aqi})`)
       .join(', ');
 
     const pollutedSpots = (stationsSummary ?? [])
       .filter((s) => s.aqi >= 150)
       .sort((a, b) => b.aqi - a.aqi)
-      .slice(0, 6)
+      .slice(0, 5)
       .map((s) => `${s.name} (AQI ${s.aqi})`)
       .join(', ');
 
@@ -220,32 +222,54 @@ app.post('/api/ai/chat', async (req: Request, res: Response) => {
         ? medicalConditions.join(', ')
         : 'Онцгой эмгэггүй';
 
-    const systemInstruction = `Чи бол Улаанбаатар хотын агаарын чанар, цаг агаар, эрүүл мэндийн зөвлөх туслах юм.
-Хэрэглэгч Монгол кирилл, Англи галиг (жнь: "huuhdee haana togluulah ve", "zaisan"), эсвэл Англи хэлээр асууж болно. Хэрэглэгч ямар хэлээр асуусан ч үндсэндээ ойлгомжтой Монгол хэлээр (хэрэв Англиар асуувал Англи эсвэл холимог ойлгомжтой байдлаар) товч, тодорхой, бодит тоон дээр суурилан хариул.
-
-Одоогийн бодит өгөгдөл:
-- Сонгогдсон байршил: ${selectedStation?.name ?? 'Улаанбаатар'} (${selectedStation?.fullDistrict ?? ''})
-  AQI: ${selectedStation?.aqi ?? 50}, PM2.5: ${selectedStation?.pm25 ?? 15} µg/m³, Температур: ${selectedStation?.temp ?? -15}°C, Салхи: ${selectedStation?.wind ?? 2} м/с${selectedStation?.isPredicted ? ' (Ойролцоох станцууд дээр суурилсан таамаг)' : ''}
-- Хэрэглэгчийн эрүүл мэндийн мэдээлэл: ${medicalList}
-- Одоогийн хамгийн цэвэр бүсүүд: ${cleanSpots || '100 айл, Зайсан, Гачуурт, Нисэх'}
-- Бохирдол өндөртэй бүсүүд: ${pollutedSpots || 'Одоогоор ихэнх бүс дунд зэрэг эсвэл цэвэр байна'}
-
+    const systemInstruction = `Улаанбаатарын агаарын чанар, эрүүл мэндийн туслах. Монгол кирилл, Англи галиг, Англи асуултад товч, тодорхой Монголоор хариул (Англиар асуувал Англиар).
+Өгөгдөл:
+- Байршил: ${selectedStation?.name ?? 'Улаанбаатар'} (${selectedStation?.fullDistrict ?? ''}) · AQI ${selectedStation?.aqi ?? 50}, PM2.5 ${selectedStation?.pm25 ?? 15} µg/m³, ${selectedStation?.temp ?? -15}°C, Салхи ${selectedStation?.wind ?? 2} м/с${selectedStation?.isPredicted ? ' (таамаг)' : ''}
+- Эрүүл мэндийн горим: ${medicalList}
+- Цэвэр бүсүүд: ${cleanSpots || 'Зайсан, Гачуурт, Нисэх'}
+- Өндөр бохирдолтой: ${pollutedSpots || 'Байхгүй'}
 Дүрэм:
-1. Хэрэв AQI 100-аас их (эсвэл эмзэг эрүүл мэндийн нөхцөлд 70-аас их) бол заавал N95 / KN95 маск зүүхийг сануул.
-2. Хүүхдээ тоглуулах, салхилуулах газрын талаар асуувал бодит цэвэр бүсүүдийг АQI тоотой нь санал болго.
-3. Хариултаа 3–6 өгүүлбэрт багтаан тодорхой, уншихад цэгцтэй бич.`;
+1. Зөвлөгөө нь хэрэглэгчийн өвчин (${medicalList}) ба өнөөдрийн AQI (${selectedStation?.aqi ?? 50})-аас хамаарч өөр өөр, бодит байх.
+2. Маск, агаар цэвэршүүлэгч зэрэг ганц бүтээгдэхүүн бүү давтаж санал болго; гарах цаг, хөдөлгөөний хязгаар, шинж тэмдэг хянах, цэвэр бүс сонгоход төвлөр.
+3. 3–5 товч өгүүлбэрт багтаа.`;
 
-    const contents = messages.map((m) => ({
+    // Keep only recent 8 turns for ultra-fast latency
+    const recentMessages = messages.slice(-8);
+    const contents = recentMessages.map((m) => ({
       role: m.role === 'assistant' ? 'model' : 'user',
       parts: [{ text: m.text }],
     }));
 
+    if (stream) {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
+
+      const streamResp = await ai.models.generateContentStream({
+        model: 'gemini-3.5-flash-lite',
+        contents,
+        config: {
+          systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+        },
+      });
+
+      for await (const chunk of streamResp) {
+        if (chunk.text) {
+          res.write(chunk.text);
+        }
+      }
+      res.end();
+      return;
+    }
+
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-3.5-flash-lite',
       contents,
       config: {
         systemInstruction,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
       },
     });
 
@@ -258,6 +282,10 @@ app.post('/api/ai/chat', async (req: Request, res: Response) => {
     res.json({ reply });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'AI серверт алдаа гарлаа.';
+    if (res.headersSent) {
+      res.end();
+      return;
+    }
     res.status(500).json({ error: message });
   }
 });
@@ -273,12 +301,14 @@ app.post('/api/ai/advice', async (req: Request, res: Response) => {
       return;
     }
 
-    const { selectedStation, medicalConditions, stayLimitText, customQuestion } = req.body as {
-      selectedStation?: StationSnapshot;
-      medicalConditions?: string[];
-      stayLimitText?: string;
-      customQuestion?: string;
-    };
+    const { selectedStation, medicalConditions, stayLimitText, customQuestion, stream } =
+      req.body as {
+        selectedStation?: StationSnapshot;
+        medicalConditions?: string[];
+        stayLimitText?: string;
+        customQuestion?: string;
+        stream?: boolean;
+      };
 
     const medicalList =
       medicalConditions && medicalConditions.length > 0
@@ -287,23 +317,48 @@ app.post('/api/ai/advice', async (req: Request, res: Response) => {
 
     const prompt = customQuestion?.trim()
       ? `Хэрэглэгчийн асуулт: "${customQuestion.trim()}"`
-      : 'Энэ байршил болон миний эрүүл мэндийн нөхцөлд өнөөдрийн нарийвчилсан зөвлөгөө (маск, хугацаа, орлуулж очих цэвэр газар) өгнө үү.';
+      : 'Энэ байршлын өнөөдрийн AQI болон миний эрүүл мэндийн нөхцөлд тохирсон өдөр тутмын зөвлөгөө (гадаа гарах цаг, анхаарах шинж тэмдэг, орлуулж очих цэвэр газар) өгнө үү.';
+
+    const systemInstruction = `Улаанбаатарын агаарын бохирдлын эрүүл мэндийн зөвлөх.
+Өгөгдөл:
+- Байршил: ${selectedStation?.name ?? 'Улаанбаатар'} · AQI ${selectedStation?.aqi ?? 50}, PM2.5 ${selectedStation?.pm25 ?? 15} µg/m³, ${selectedStation?.temp ?? -15}°C, Салхи ${selectedStation?.wind ?? 2} м/с
+- Эрүүл мэндийн горим: ${medicalList}
+- Хугацааны хязгаар: ${stayLimitText ?? ''}
+Заавар:
+- Монголоор 3–4 товч цэгцтэй зөвлөгөө өг.
+- Зөвлөгөөг хэрэглэгчийн өвчин (${medicalList}) ба өнөөдрийн AQI (${selectedStation?.aqi ?? 50})-д яг тааруулан өөр өөрөөр бич.
+- Маск, агаар цэвэршүүлэгч зэрэг ганц бүтээгдэхүүн бүү давтаж санал болго; өдөр тутмын бодит эрүүл мэндийн алхмууд өг.`;
+
+    if (stream) {
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
+
+      const streamResp = await ai.models.generateContentStream({
+        model: 'gemini-3.5-flash-lite',
+        contents: prompt,
+        config: {
+          systemInstruction,
+          thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
+        },
+      });
+
+      for await (const chunk of streamResp) {
+        if (chunk.text) {
+          res.write(chunk.text);
+        }
+      }
+      res.end();
+      return;
+    }
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: 'gemini-3.5-flash-lite',
       contents: prompt,
       config: {
-        systemInstruction: `Чи бол Монгол улсын Улаанбаатар хотын агаарын бохирдлын эмнэл зүйн болон ахуйн зөвлөх AI юм.
-Өгөгдөл:
-- Байршил: ${selectedStation?.name ?? 'Улаанбаатар'} (${selectedStation?.fullDistrict ?? ''})
-- AQI: ${selectedStation?.aqi ?? 50}, PM2.5: ${selectedStation?.pm25 ?? 15} µg/m³, Температур: ${selectedStation?.temp ?? -15}°C, Салхи: ${selectedStation?.wind ?? 2} м/с
-- Хэрэглэгчийн эрүүл мэндийн горим: ${medicalList}
-- Системийн хугацааны хязгаар: ${stayLimitText ?? ''}
-
-Заавар:
-- Монгол хэлээр (Англи эсвэл галигаар асуусан ч ойлгомжтой Монголоор) 3–4 товч цэгцтэй зөвлөгөө өг.
-- Бохирдол аюултай үед N95/FFP2 маск зүүх шаардлагыг заавал тодорхой дурд.`,
-        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        systemInstruction,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
       },
     });
 
@@ -316,6 +371,10 @@ app.post('/api/ai/advice', async (req: Request, res: Response) => {
     res.json({ advice });
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : 'AI зөвлөгөө авахад алдаа гарлаа.';
+    if (res.headersSent) {
+      res.end();
+      return;
+    }
     res.status(500).json({ error: message });
   }
 });

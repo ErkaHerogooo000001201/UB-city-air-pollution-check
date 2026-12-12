@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Bot, Info, RefreshCw, Send, ShieldAlert, Sparkles, User } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Bot, Info, RefreshCw, Send, ShieldAlert, Sparkles, Trash2, User } from 'lucide-react';
 import {
   MEDICAL_CONDITIONS,
   MedicalConditionId,
@@ -20,6 +20,10 @@ interface ChatItem {
   text: string;
 }
 
+const CHAT_HISTORY_STORAGE_KEY = 'ub_air_ai_chat_messages_v1';
+const CHAT_DRAFT_STORAGE_KEY = 'ub_air_ai_chat_draft_v1';
+const MAX_SAVED_MESSAGES = 40;
+
 const SUGGESTED_QUESTIONS: Array<{ text: string; pillClass: string }> = [
   {
     text: 'Хүүхдээ өнөөдөр хаана тоглуулбал аюулгүй вэ?',
@@ -32,7 +36,7 @@ const SUGGESTED_QUESTIONS: Array<{ text: string; pillClass: string }> = [
       'bg-glowing-amber/12 border-glowing-amber/40 text-glowing-amber-text hover:bg-glowing-amber/20',
   },
   {
-    text: 'Ямар маск зүүх хэрэгтэй вэ?',
+    text: 'Миний өвчин ба өнөөдрийн бохирдолд юуг анхаарах вэ?',
     pillClass:
       'bg-neon-magenta/12 border-neon-magenta/40 text-neon-magenta-text hover:bg-neon-magenta/20',
   },
@@ -43,25 +47,88 @@ const SUGGESTED_QUESTIONS: Array<{ text: string; pillClass: string }> = [
   },
 ];
 
+function createWelcomeMessage(station: Station, verdictLabel: string): ChatItem {
+  return {
+    id: 'welcome',
+    role: 'assistant',
+    text: `Сайн байна уу! Одоогоор ${station.name} орчимд AQI ${station.aqi} (${verdictLabel}) байна. Хүүхдээ хаана тоглуулах, таны эрүүл мэндийн нөхцөлд өнөөдөр юуг анхаарах эсвэл аль дүүрэг рүү явахаа надаас асуугаарай (Кирилл болон Angli galig-аар бичиж болно).`,
+  };
+}
+
 export function AiChatView({
   stations,
   selectedStation,
   medicalConditions,
 }: AiChatViewProps) {
   const assessment = evaluateForMedicalProfile(selectedStation, medicalConditions);
-  const [messages, setMessages] = useState<ChatItem[]>([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      text: `Сайн байна уу! Одоогоор ${selectedStation.name} орчимд AQI ${selectedStation.aqi} (${assessment.verdictLabel}) байна. Хүүхдээ хаана тоглуулах, ямар маск зүүх эсвэл аль дүүрэг рүү явахаа надаас асуугаарай (Кирилл болон Angli galig-аар бичиж болно).`,
-    },
-  ]);
-  const [input, setInput] = useState('');
+  const chatScrollRef = useRef<HTMLElement | null>(null);
+
+  const [messages, setMessages] = useState<ChatItem[]>(() => {
+    try {
+      const saved = localStorage.getItem(CHAT_HISTORY_STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          const valid = parsed.filter(
+            (m): m is ChatItem =>
+              Boolean(m) &&
+              typeof m.id === 'string' &&
+              (m.role === 'user' || m.role === 'assistant') &&
+              typeof m.text === 'string'
+          );
+          if (valid.length > 0) return valid.slice(-MAX_SAVED_MESSAGES);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return [createWelcomeMessage(selectedStation, assessment.verdictLabel)];
+  });
+
+  const [input, setInput] = useState<string>(() => {
+    try {
+      return localStorage.getItem(CHAT_DRAFT_STORAGE_KEY) ?? '';
+    } catch {
+      return '';
+    }
+  });
+
   const [isLoading, setIsLoading] = useState(false);
   const [noticeMsg, setNoticeMsg] = useState<string | null>(null);
   const [aiStatus, setAiStatus] = useState<'checking' | 'ready' | 'unconfigured' | 'unavailable'>(
     'checking'
   );
+
+  // Persist messages & draft to localStorage whenever they change
+  useEffect(() => {
+    try {
+      const nonEmpty = messages.filter((m) => m.text.trim().length > 0);
+      if (nonEmpty.length > 0) {
+        localStorage.setItem(
+          CHAT_HISTORY_STORAGE_KEY,
+          JSON.stringify(nonEmpty.slice(-MAX_SAVED_MESSAGES))
+        );
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [messages]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CHAT_DRAFT_STORAGE_KEY, input);
+    } catch {
+      // ignore storage errors
+    }
+  }, [input]);
+
+  // Keep newest message/stream in view
+  useEffect(() => {
+    const el = chatScrollRef.current;
+    if (el) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [messages, isLoading]);
 
   const checkAiAvailability = useCallback(async () => {
     setAiStatus('checking');
@@ -86,6 +153,17 @@ export function AiChatView({
     .filter((id) => id !== 'none')
     .map((id) => MEDICAL_CONDITIONS.find((m) => m.id === id)?.label ?? id);
 
+  const handleClearChat = () => {
+    const welcome = [createWelcomeMessage(selectedStation, assessment.verdictLabel)];
+    setMessages(welcome);
+    setNoticeMsg(null);
+    try {
+      localStorage.setItem(CHAT_HISTORY_STORAGE_KEY, JSON.stringify(welcome));
+    } catch {
+      // ignore
+    }
+  };
+
   const sendMessage = async (textToSend: string) => {
     const trimmed = textToSend.trim();
     if (!trimmed || isLoading) return;
@@ -97,6 +175,7 @@ export function AiChatView({
     };
 
     const nextMessages = [...messages, userMsg];
+    const assistantMsgId = `a_${Date.now() + 1}`;
     setMessages(nextMessages);
     setInput('');
     setIsLoading(true);
@@ -107,6 +186,7 @@ export function AiChatView({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          stream: true,
           messages: nextMessages.map((m) => ({ role: m.role, text: m.text })),
           selectedStation: {
             name: selectedStation.name,
@@ -128,6 +208,51 @@ export function AiChatView({
         }),
       });
 
+      const contentType = response.headers.get('content-type') || '';
+
+      // Handle streamed plain-text response immediately chunk-by-chunk
+      if (response.ok && contentType.includes('text/plain') && response.body) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let accumulated = '';
+        let createdBubble = false;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const chunkText = decoder.decode(value, { stream: true });
+          if (!chunkText) continue;
+          accumulated += chunkText;
+          if (!createdBubble) {
+            createdBubble = true;
+            setMessages((prev) => [
+              ...prev,
+              { id: assistantMsgId, role: 'assistant', text: accumulated },
+            ]);
+          } else {
+            const snapshot = accumulated;
+            setMessages((prev) =>
+              prev.map((m) => (m.id === assistantMsgId ? { ...m, text: snapshot } : m))
+            );
+          }
+        }
+
+        const finalFlush = decoder.decode();
+        if (finalFlush) {
+          accumulated += finalFlush;
+          const snapshot = accumulated;
+          setMessages((prev) =>
+            prev.map((m) => (m.id === assistantMsgId ? { ...m, text: snapshot } : m))
+          );
+        }
+
+        if (!accumulated.trim()) {
+          setNoticeMsg('AI туслах хариу өгч чадсангүй. Дахин оролдоно уу.');
+        }
+        return;
+      }
+
+      // Fallback JSON / error handling
       const parsed = await safeParseJson<{
         reply?: string;
         error?: string;
@@ -156,7 +281,7 @@ export function AiChatView({
       setMessages((prev) => [
         ...prev,
         {
-          id: `a_${Date.now()}`,
+          id: assistantMsgId,
           role: 'assistant',
           text: data.reply as string,
         },
@@ -167,6 +292,10 @@ export function AiChatView({
       setIsLoading(false);
     }
   };
+
+  const hasUserMessages = messages.some((m) => m.role === 'user');
+  const isWaitingForFirstToken =
+    isLoading && messages[messages.length - 1]?.role === 'user';
 
   return (
     <div className="flex-1 w-full max-w-md md:max-w-[920px] mx-auto px-4 md:px-5 pt-5 pb-24 md:pb-8 flex flex-col gap-4">
@@ -189,11 +318,23 @@ export function AiChatView({
           <span className="px-2.5 py-1 rounded-lg bg-electric-cyan/15 border border-electric-cyan/40 text-xs font-bold text-electric-cyan-text tabular-nums">
             PM2.5 · {selectedStation.pm25} µg/m³
           </span>
-          {assessment.maskLevel !== 'none' && (
+          {assessment.alertLevel !== 'low' && (
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-aqi-unhealthy/15 text-neon-magenta-text border border-hot-coral/45 text-xs font-bold">
               <ShieldAlert className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{assessment.maskHeadline}</span>
+              <span>{assessment.actionHeadline}</span>
             </div>
+          )}
+          {hasUserMessages && (
+            <button
+              type="button"
+              disabled={isLoading}
+              onClick={handleClearChat}
+              title="Чат цэвэрлэх"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface-container border border-outline-variant/65 text-xs font-semibold text-on-surface-variant hover:text-hot-coral-text hover:border-hot-coral/45 transition-colors cursor-pointer disabled:opacity-45"
+            >
+              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Шинэ чат</span>
+            </button>
           )}
         </div>
       </section>
@@ -244,7 +385,10 @@ export function AiChatView({
       </div>
 
       {/* Chat Messages Window */}
-      <section className="flex-1 min-h-[320px] max-h-[52dvh] md:max-h-[480px] overflow-y-auto bg-surface-container-low/95 border border-outline-variant/65 rounded-2xl p-4 flex flex-col gap-3.5">
+      <section
+        ref={chatScrollRef}
+        className="flex-1 min-h-[320px] max-h-[52dvh] md:max-h-[480px] overflow-y-auto bg-surface-container-low/95 border border-outline-variant/65 rounded-2xl p-4 flex flex-col gap-3.5"
+      >
         {messages.map((msg) => {
           const isUser = msg.role === 'user';
           return (
@@ -278,7 +422,7 @@ export function AiChatView({
           );
         })}
 
-        {isLoading && (
+        {isWaitingForFirstToken && (
           <div className="flex items-start gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-electric-cyan/15 border border-electric-cyan/40 text-electric-cyan-text flex items-center justify-center shrink-0">
               <Bot className="w-4 h-4" aria-hidden="true" />
@@ -309,7 +453,7 @@ export function AiChatView({
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Агаарын бохирдол, хүүхэд салхилуулах газар, маскны талаар асуу..."
+          placeholder="Агаарын бохирдол, хүүхэд салхилуулах газар, өвчин эмгэгтээ тохирсон зөвлөгөө асуу..."
           className="flex-1 px-3 py-2 bg-transparent text-sm text-on-surface placeholder:text-on-surface-variant focus:outline-none"
         />
         <button

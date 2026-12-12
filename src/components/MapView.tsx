@@ -311,15 +311,14 @@ export function MapView({
     return predictUnrecordedPlace(q, stations);
   }, [searchQuery, filteredPlaces.length, stations]);
 
-  const outerDistricts = useMemo(
-    () => stations.filter((s) => s.isOuterDistrict),
+  const allNineDistricts = useMemo(
+    () => stations.filter((s) => s.category === 'duureg'),
     [stations]
   );
 
   const cleanestThree = useMemo(
     () =>
       [...stations]
-        .filter((s) => !s.isOuterDistrict)
         .sort((a, b) => a.aqi - b.aqi)
         .slice(0, 3),
     [stations]
@@ -480,10 +479,10 @@ export function MapView({
                 </span>
               </div>
 
-              {selectedAssessment.maskLevel !== 'none' && (
+              {selectedAssessment.alertLevel !== 'low' && (
                 <div className="flex items-center gap-1.5 text-xs font-bold text-neon-magenta-text bg-aqi-unhealthy/15 border border-hot-coral/40 rounded-xl px-2.5 py-1.5">
                   <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span className="truncate">{selectedAssessment.maskHeadline}</span>
+                  <span className="truncate">{selectedAssessment.actionHeadline}</span>
                 </div>
               )}
             </div>
@@ -667,12 +666,12 @@ export function MapView({
 
             <p className="text-xs text-on-surface-variant">{selectedStation.placeSummary}</p>
 
-            {selectedAssessment.maskLevel !== 'none' && (
+            {selectedAssessment.alertLevel !== 'low' && (
               <div className="flex items-start gap-2 p-2.5 rounded-xl bg-aqi-unhealthy/12 border border-hot-coral/40 text-neon-magenta-text text-xs">
                 <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                 <div>
-                  <p className="font-bold">{selectedAssessment.maskHeadline}</p>
-                  <p className="text-on-surface-variant mt-0.5">{selectedAssessment.maskDetail}</p>
+                  <p className="font-bold">{selectedAssessment.actionHeadline}</p>
+                  <p className="text-on-surface-variant mt-0.5">{selectedAssessment.actionDetail}</p>
                 </div>
               </div>
             )}
@@ -724,24 +723,29 @@ export function MapView({
             </div>
           </section>
 
-          {/* Outer Districts Strip (Налайх, Багануур, Багахангай) */}
+          {/* 9 Districts Quick Strip */}
           <section className="bg-surface-container-low border border-outline-variant/65 rounded-2xl p-4">
-            <h3 className="text-sm font-bold text-on-surface mb-2">Алслагдсан 3 дүүрэг</h3>
-            <div className="grid grid-cols-3 gap-2">
-              {outerDistricts.map((d) => {
+            <h3 className="text-sm font-bold text-on-surface mb-2">9 дүүрэг (Шууд сонгох)</h3>
+            <div className="grid grid-cols-2 gap-2">
+              {allNineDistricts.map((d) => {
                 const stTier = getAqiTier(d.aqi);
+                const isSelected = d.id === selectedStation.id;
                 return (
                   <button
                     key={d.id}
                     type="button"
                     onClick={() => onSelectStation(d)}
-                    className="p-2.5 rounded-xl border border-outline-variant/60 bg-surface-container text-left"
+                    className={`p-2.5 rounded-xl border text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                      isSelected
+                        ? 'border-electric-cyan bg-electric-cyan/12'
+                        : 'border-outline-variant/60 bg-surface-container hover:border-electric-cyan/50'
+                    }`}
                   >
                     <p className="text-xs font-semibold text-on-surface truncate">
                       {d.name.replace(' дүүрэг', '')}
                     </p>
                     <span
-                      className={`inline-block mt-1 px-1.5 py-0.5 rounded border text-[11px] font-bold tabular-nums ${stTier.badgeClass}`}
+                      className={`shrink-0 px-1.5 py-0.5 rounded border text-[11px] font-bold tabular-nums ${stTier.badgeClass}`}
                     >
                       {d.aqi}
                     </span>
@@ -966,25 +970,30 @@ export function MapView({
               </button>
             </div>
 
-            {/* Outer 3 Districts + Cleanest 3 Glassmorphic Neon Strip */}
+            {/* 9 Districts + Cleanest 3 Glassmorphic Neon Strip */}
             <div className="grid grid-cols-2 gap-4">
               <div className="bg-surface-container-low/95 border border-outline-variant/65 rounded-2xl p-4">
-                <h3 className="text-sm font-bold text-on-surface mb-2.5">Алслагдсан 3 дүүрэг</h3>
-                <div className="grid grid-cols-3 gap-2">
-                  {outerDistricts.map((d) => {
+                <h3 className="text-sm font-bold text-on-surface mb-2.5">9 дүүрэг</h3>
+                <div className="grid grid-cols-2 gap-2">
+                  {allNineDistricts.map((d) => {
                     const stTier = getAqiTier(d.aqi);
+                    const isSelected = d.id === selectedStation.id;
                     return (
                       <button
                         key={d.id}
                         type="button"
                         onClick={() => onSelectStation(d)}
-                        className="flex flex-col justify-between p-2.5 rounded-xl border border-outline-variant/60 bg-surface-container hover:border-electric-cyan/50 text-left cursor-pointer transition-colors"
+                        className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-left cursor-pointer transition-colors ${
+                          isSelected
+                            ? 'border-electric-cyan bg-electric-cyan/12'
+                            : 'border-outline-variant/60 bg-surface-container hover:border-electric-cyan/50'
+                        }`}
                       >
                         <span className="text-xs font-semibold text-on-surface truncate">
                           {d.name.replace(' дүүрэг', '')}
                         </span>
                         <span
-                          className={`mt-1.5 self-start px-2 py-0.5 rounded-md border text-[11px] font-bold tabular-nums ${stTier.badgeClass}`}
+                          className={`shrink-0 px-1.5 py-0.5 rounded-md border text-[11px] font-bold tabular-nums ${stTier.badgeClass}`}
                         >
                           {d.aqi}
                         </span>
@@ -1073,13 +1082,13 @@ export function MapView({
                 </div>
               )}
 
-              {selectedAssessment.maskLevel !== 'none' && (
+              {selectedAssessment.alertLevel !== 'low' && (
                 <div className="p-3 rounded-xl bg-aqi-unhealthy/12 border border-hot-coral/40 text-neon-magenta-text text-xs flex items-start gap-2">
                   <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
                   <div>
-                    <p className="font-bold">{selectedAssessment.maskHeadline}</p>
+                    <p className="font-bold">{selectedAssessment.actionHeadline}</p>
                     <p className="mt-0.5 text-on-surface-variant">
-                      {selectedAssessment.maskDetail}
+                      {selectedAssessment.actionDetail}
                     </p>
                   </div>
                 </div>

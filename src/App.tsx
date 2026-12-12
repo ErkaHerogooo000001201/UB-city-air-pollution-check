@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Bell,
+  BellRing,
   CloudSun,
   HeartPulse,
   LogIn,
@@ -12,6 +14,7 @@ import {
   ShieldCheck,
   UserCheck,
   Wind,
+  X,
 } from 'lucide-react';
 import { AdviceView } from './components/AdviceView';
 import { AiChatView } from './components/AiChatView';
@@ -40,6 +43,18 @@ import {
   fetchAndMergeOfficialLiveStations,
   getLocalDateKey,
 } from './data/airQuality';
+import {
+  type AppNotificationItem,
+  type BrowserNotificationStatus,
+  type NotificationSeverity,
+  dispatchBrowserNotification,
+  formatNotificationTime,
+  getNotificationPermissionStatus,
+  loadNotificationHistory,
+  playNotificationChime,
+  requestBrowserNotificationPermission,
+  saveNotificationHistory,
+} from './utils/notifications';
 
 const MEDICAL_STORAGE_KEY = 'ub_air_medical_conditions_v1';
 const THEME_STORAGE_KEY = 'ub_air_color_theme_v1';
@@ -143,6 +158,17 @@ export default function App() {
   const [isColorModalOpen, setIsColorModalOpen] = useState(false);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchInitialQuery, setSearchInitialQuery] = useState('');
+
+  // Real Notification Engine state (Browser Notification API + live in-app toast & history)
+  const [notificationPermission, setNotificationPermission] = useState<BrowserNotificationStatus>(
+    () => getNotificationPermissionStatus()
+  );
+  const [notificationHistory, setNotificationHistory] = useState<AppNotificationItem[]>(() =>
+    loadNotificationHistory()
+  );
+  const [activeToasts, setActiveToasts] = useState<AppNotificationItem[]>([]);
+  const sentAutoAlertsRef = useRef<Set<string>>(new Set());
+  const toastTimersRef = useRef<Record<string, number>>({});
 
   const [savedStationIds, setSavedStationIds] = useState<string[]>(() => {
     try {
@@ -318,8 +344,204 @@ export default function App() {
     }
   };
 
+  const dismissToast = useCallback((id: string) => {
+    setActiveToasts((prev) => prev.filter((t) => t.id !== id));
+    const timer = toastTimersRef.current[id];
+    if (timer) {
+      window.clearTimeout(timer);
+      delete toastTimersRef.current[id];
+    }
+  }, []);
+
+  const dispatchAppNotification = useCallback(
+    (payload: {
+      title: string;
+      body: string;
+      severity: NotificationSeverity;
+      stationId?: string;
+      aqi?: number;
+      tag?: string;
+      withChime?: boolean;
+    }) => {
+      const deliveredViaBrowser = dispatchBrowserNotification(
+        payload.title,
+        payload.body,
+        payload.tag
+      );
+      if (payload.withChime) {
+        playNotificationChime(payload.severity);
+      }
+      const item: AppNotificationItem = {
+        id: `notif_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        title: payload.title,
+        body: payload.body,
+        severity: payload.severity,
+        stationId: payload.stationId,
+        aqi: payload.aqi,
+        createdAt: formatNotificationTime(),
+        deliveredViaBrowser,
+        read: false,
+      };
+      setNotificationHistory((prev) => {
+        const next = [item, ...prev].slice(0, 15);
+        saveNotificationHistory(next);
+        return next;
+      });
+      setActiveToasts((prev) => [item, ...prev].slice(0, 3));
+      toastTimersRef.current[item.id] = window.setTimeout(() => {
+        dismissToast(item.id);
+      }, 7000);
+      return item;
+    },
+    [dismissToast]
+  );
+
+  const handleRequestNotificationPermission = useCallback(async () => {
+    const status = await requestBrowserNotificationPermission();
+    setNotificationPermission(status);
+    if (status === 'granted') {
+      dispatchAppNotification({
+        title: 'Мэдэгдэл амжилттай идэвхжлээ',
+        body: 'Агаарын чанар аюултай түвшинд хүрмэгц хөтөч болон апп дээр шууд анхааруулга ирнэ.',
+        severity: 'info',
+        tag: 'ub-air-permission-granted',
+        withChime: true,
+      });
+    } else {
+      dispatchAppNotification({
+        title: 'Апп доторх мэдэгдэл идэвхтэй',
+        body: 'Хөтчийн зөвшөөрөл хязгаарлагдсан тул анхааруулгыг дэлгэцийн буланд шууд харуулна.',
+        severity: 'info',
+        tag: 'ub-air-inapp-active',
+        withChime: true,
+      });
+    }
+  }, [dispatchAppNotification]);
+
+  const handleSendTestNotification = useCallback(() => {
+    const worst = [...stations].sort((a, b) => b.aqi - a.aqi)[0] ?? selectedStation;
+    const assessment = evaluateForMedicalProfile(worst, medicalConditions);
+    const selectedAssessment = evaluateForMedicalProfile(selectedStation, medicalConditions);
+    const isDanger = worst.aqi > assessment.dangerLimit;
+    const target = isDanger ? worst : selectedStation;
+    const targetAssessment = isDanger ? assessment : selectedAssessment;
+
+    dispatchAppNotification({
+      title: isDanger
+        ? `Анхааруулга · ${target.name} (AQI ${target.aqi})`
+        : `Агаарын мэдээ · ${target.name} (AQI ${target.aqi})`,
+      body: `PM2.5 ${target.pm25} µg/m³. ${targetAssessment.actionHeadline}. ${targetAssessment.stayLimitText}.`,
+      severity: isDanger ? 'danger' : 'info',
+      stationId: target.id,
+      aqi: target.aqi,
+      tag: `ub-air-manual-${Date.now()}`,
+      withChime: true,
+    });
+  }, [stations, selectedStation, medicalConditions, dispatchAppNotification]);
+
+  const handleClearNotificationHistory = useCallback(() => {
+    setNotificationHistory([]);
+    saveNotificationHistory([]);
+  }, []);
+
+  const handleOpenNotifications = useCallback(() => {
+    setIsNotificationsOpen(true);
+    setNotificationPermission(getNotificationPermissionStatus());
+    setNotificationHistory((prev) => {
+      if (!prev.some((n) => !n.read)) return prev;
+      const next = prev.map((n) => ({ ...n, read: true }));
+      saveNotificationHistory(next);
+      return next;
+    });
+  }, []);
+
+  // Cleanup active toast timers on unmount
+  useEffect(() => {
+    return () => {
+      Object.values(toastTimersRef.current).forEach((t) => window.clearTimeout(t));
+    };
+  }, []);
+
+  // Sync browser notification permission when returning to tab
+  useEffect(() => {
+    const syncPerm = () => setNotificationPermission(getNotificationPermissionStatus());
+    window.addEventListener('focus', syncPerm);
+    return () => window.removeEventListener('focus', syncPerm);
+  }, []);
+
+  // Automatic real-time AQI, wind-drop & morning-08:00 alert triggers
+  useEffect(() => {
+    if (stations.length === 0) return;
+
+    const worstStation = [...stations].sort((a, b) => b.aqi - a.aqi)[0];
+    const worstAssessment = evaluateForMedicalProfile(worstStation, medicalConditions);
+    const selectedAssessment = evaluateForMedicalProfile(selectedStation, medicalConditions);
+
+    if (alertPrefs.aqi150 && worstStation.aqi > worstAssessment.dangerLimit) {
+      const key = `aqi-${dateKey}-${refreshNonce}-${worstStation.id}`;
+      if (!sentAutoAlertsRef.current.has(key)) {
+        sentAutoAlertsRef.current.add(key);
+        dispatchAppNotification({
+          title: `Бохирдол аюултай түвшинд · ${worstStation.name}`,
+          body: `AQI ${worstStation.aqi} (PM2.5 ${worstStation.pm25} µg/m³). ${worstAssessment.actionHeadline}.`,
+          severity: 'danger',
+          stationId: worstStation.id,
+          aqi: worstStation.aqi,
+          tag: key,
+          withChime: false,
+        });
+      }
+    }
+
+    if (
+      alertPrefs.windDrop &&
+      selectedStation.wind <= 1 &&
+      selectedStation.aqi > selectedAssessment.safeLimit
+    ) {
+      const key = `wind-${dateKey}-${refreshNonce}-${selectedStation.id}`;
+      if (!sentAutoAlertsRef.current.has(key)) {
+        sentAutoAlertsRef.current.add(key);
+        dispatchAppNotification({
+          title: `Салхи тогтуун · Утаа хуримтлагдах эрсдэл`,
+          body: `${selectedStation.name} орчимд салхи сул (${selectedStation.wind} м/с), бохирдол ${selectedStation.aqi}. ${selectedAssessment.summaryAdvice}`,
+          severity: 'warning',
+          stationId: selectedStation.id,
+          aqi: selectedStation.aqi,
+          tag: key,
+          withChime: false,
+        });
+      }
+    }
+
+    const currentHour = new Date().getHours();
+    if (alertPrefs.morning08 && currentHour >= 7 && currentHour <= 9) {
+      const key = `morning-${dateKey}`;
+      if (!sentAutoAlertsRef.current.has(key)) {
+        sentAutoAlertsRef.current.add(key);
+        dispatchAppNotification({
+          title: `Өглөөний агаарын мэдээ · ${selectedStation.name}`,
+          body: `Өнөөдөр өглөө бохирдол ${selectedStation.aqi}, ${selectedStation.temp}°C. ${selectedAssessment.actionHeadline}.`,
+          severity: selectedStation.aqi > selectedAssessment.dangerLimit ? 'danger' : 'info',
+          stationId: selectedStation.id,
+          aqi: selectedStation.aqi,
+          tag: key,
+          withChime: false,
+        });
+      }
+    }
+  }, [
+    stations,
+    selectedStation,
+    alertPrefs,
+    medicalConditions,
+    dateKey,
+    refreshNonce,
+    dispatchAppNotification,
+  ]);
+
   const toggleAlertPref = (key: keyof AlertPrefs) => {
-    const next = { ...alertPrefs, [key]: !alertPrefs[key] };
+    const enabledNext = !alertPrefs[key];
+    const next = { ...alertPrefs, [key]: enabledNext };
     setAlertPrefs(next);
     try {
       localStorage.setItem(ALERT_PREFS_STORAGE_KEY, JSON.stringify(next));
@@ -328,6 +550,23 @@ export default function App() {
     }
     if (user) {
       void updateUserProfileFields(user.uid, { alertPrefs: next });
+    }
+    if (enabledNext) {
+      if (notificationPermission === 'default') {
+        void requestBrowserNotificationPermission().then((st) => setNotificationPermission(st));
+      }
+      const labels: Record<keyof AlertPrefs, string> = {
+        aqi150: 'AQI аюултай түвшинд хүрэхэд анхааруулга идэвхжлээ.',
+        morning08: 'Өглөөний 08:00 цагийн мэдэгдэл идэвхжлээ.',
+        windDrop: 'Салхины хурд буурах үеийн сэрэмжлүүлэг идэвхжлээ.',
+      };
+      dispatchAppNotification({
+        title: 'Мэдэгдлийн тохиргоо хадгалагдлаа',
+        body: labels[key],
+        severity: 'info',
+        tag: `ub-air-pref-${key}`,
+        withChime: true,
+      });
     }
   };
 
@@ -423,6 +662,11 @@ export default function App() {
     return stations.some((s) => s.aqi > sample.dangerLimit);
   }, [stations, medicalConditions]);
 
+  const unreadNotificationCount = useMemo(
+    () => notificationHistory.filter((n) => !n.read).length,
+    [notificationHistory]
+  );
+
   return (
     <div className="min-h-dvh flex flex-col bg-surface neon-canvas-bg transition-colors duration-300">
       {/* TopAppBar */}
@@ -501,14 +745,21 @@ export default function App() {
             </button>
             <button
               type="button"
-              aria-label="Сэрэмжлүүлэг ба Мэдээ"
-              title="Сэрэмжлүүлэг ба Мэдээ"
-              onClick={() => setIsNotificationsOpen(true)}
+              aria-label="Сэрэмжлүүлэг ба Мэдэгдэл"
+              title="Сэрэмжлүүлэг ба Мэдэгдэл"
+              onClick={handleOpenNotifications}
               className="relative flex items-center justify-center w-9 h-9 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-neon-magenta-text active:scale-95 transition-all duration-150 cursor-pointer"
             >
               <Bell className="w-5 h-5" aria-hidden="true" />
-              {hasDangerAlerts && alertPrefs.aqi150 && (
-                <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-neon-magenta shadow-[0_0_8px_#ff007f]" />
+              {unreadNotificationCount > 0 ? (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-neon-magenta text-white text-[10px] font-bold flex items-center justify-center shadow-[0_0_8px_#ff007f] tabular-nums">
+                  {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
+                </span>
+              ) : (
+                hasDangerAlerts &&
+                alertPrefs.aqi150 && (
+                  <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-neon-magenta shadow-[0_0_8px_#ff007f]" />
+                )
               )}
             </button>
 
@@ -574,20 +825,20 @@ export default function App() {
         {activeTab === 'weather' && (
           <WeatherView stations={stations} selectedStation={selectedStation} />
         )}
-        {activeTab === 'advice' && (
+        <div className={activeTab === 'advice' ? 'flex-1 flex flex-col' : 'hidden'}>
           <AdviceView
             selectedStation={selectedStation}
             medicalConditions={medicalConditions}
             onOpenMedicalModal={() => setIsMedicalModalOpen(true)}
           />
-        )}
-        {activeTab === 'ai' && (
+        </div>
+        <div className={activeTab === 'ai' ? 'flex-1 flex flex-col' : 'hidden'}>
           <AiChatView
             stations={stations}
             selectedStation={selectedStation}
             medicalConditions={medicalConditions}
           />
-        )}
+        </div>
       </main>
 
       {/* Mobile BottomNavBar */}
@@ -648,10 +899,94 @@ export default function App() {
         stations={stations}
         alertPrefs={alertPrefs}
         medicalConditions={medicalConditions}
+        notificationPermission={notificationPermission}
+        notificationHistory={notificationHistory}
         onToggleAlertPref={toggleAlertPref}
+        onRequestNotificationPermission={handleRequestNotificationPermission}
+        onSendTestNotification={handleSendTestNotification}
+        onClearNotificationHistory={handleClearNotificationHistory}
         onSelectStation={handleSelectStation}
         onClose={() => setIsNotificationsOpen(false)}
       />
+
+      {/* Live Floating Notification Toasts (works in both standalone browser & iframe) */}
+      {activeToasts.length > 0 && (
+        <div
+          aria-live="polite"
+          className="fixed top-16 right-3 sm:right-5 z-50 w-[min(360px,calc(100vw-24px))] flex flex-col gap-2.5 pointer-events-none"
+        >
+          {activeToasts.map((toast) => {
+            const targetStation = toast.stationId
+              ? stations.find((s) => s.id === toast.stationId)
+              : undefined;
+            const accentBorder =
+              toast.severity === 'danger'
+                ? 'border-neon-magenta/70 neon-glow-magenta'
+                : toast.severity === 'warning'
+                  ? 'border-aqi-sensitive/70'
+                  : 'border-electric-cyan/65 neon-glow-cyan';
+            const iconWrap =
+              toast.severity === 'danger'
+                ? 'bg-neon-magenta/15 text-neon-magenta-text border-neon-magenta/40'
+                : toast.severity === 'warning'
+                  ? 'bg-aqi-sensitive/15 text-aqi-sensitive border-aqi-sensitive/40'
+                  : 'bg-electric-cyan/15 text-electric-cyan-text border-electric-cyan/40';
+
+            return (
+              <div
+                key={toast.id}
+                role="status"
+                className={`pointer-events-auto rounded-2xl bg-surface-container-low/95 backdrop-blur-md border ${accentBorder} p-3.5 shadow-xl flex items-start gap-3 transition-all`}
+              >
+                <div
+                  className={`w-8 h-8 rounded-lg border flex items-center justify-center shrink-0 ${iconWrap}`}
+                >
+                  {toast.severity === 'danger' || toast.severity === 'warning' ? (
+                    <AlertTriangle className="w-4 h-4" aria-hidden="true" />
+                  ) : (
+                    <BellRing className="w-4 h-4" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-xs font-bold text-on-surface leading-snug">
+                      {toast.title}
+                    </p>
+                    <button
+                      type="button"
+                      aria-label="Мэдэгдэл хаах"
+                      onClick={() => dismissToast(toast.id)}
+                      className="shrink-0 p-0.5 rounded text-on-surface-variant hover:text-on-surface cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-on-surface-variant mt-0.5 leading-relaxed">
+                    {toast.body}
+                  </p>
+                  <div className="flex items-center justify-between gap-2 mt-2">
+                    <span className="text-[10px] text-on-surface-variant tabular-nums">
+                      {toast.createdAt} · {toast.deliveredViaBrowser ? 'Хөтөч + Апп' : 'Апп мэдэгдэл'}
+                    </span>
+                    {targetStation && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleSelectStation(targetStation);
+                          dismissToast(toast.id);
+                        }}
+                        className="text-[11px] font-bold text-electric-cyan-text hover:underline cursor-pointer"
+                      >
+                        Станц харах →
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <MedicalOnboardingModal
         isOpen={isMedicalModalOpen}

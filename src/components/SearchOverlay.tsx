@@ -264,10 +264,10 @@ export function SearchOverlay({
                       </span>
                     </div>
 
-                    {assessment.maskLevel !== 'none' && (
+                    {assessment.alertLevel !== 'low' && (
                       <div className="flex items-center gap-1.5 text-[11px] font-semibold text-neon-magenta-text">
                         <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span className="truncate">{assessment.maskHeadline}</span>
+                        <span className="truncate">{assessment.actionHeadline}</span>
                       </div>
                     )}
                   </button>

@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Bell,
+  BellRing,
   Bookmark,
   Check,
+  CheckCircle2,
   Cloud,
   Database,
   HeartPulse,
@@ -14,11 +16,14 @@ import {
   Palette,
   Plus,
   Search,
+  Send,
   Sparkles,
   Thermometer,
+  Trash2,
   X,
 } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
+import type { AppNotificationItem, BrowserNotificationStatus } from '../utils/notifications';
 import {
   COLOR_THEMES,
   ColorThemeId,
@@ -466,7 +471,12 @@ interface NotificationsModalProps {
   stations: Station[];
   alertPrefs: AlertPrefs;
   medicalConditions: MedicalConditionId[];
+  notificationPermission: BrowserNotificationStatus;
+  notificationHistory: AppNotificationItem[];
   onToggleAlertPref: (key: keyof AlertPrefs) => void;
+  onRequestNotificationPermission: () => Promise<void>;
+  onSendTestNotification: () => void;
+  onClearNotificationHistory: () => void;
   onSelectStation: (station: Station) => void;
   onClose: () => void;
 }
@@ -476,10 +486,17 @@ export function NotificationsModal({
   stations,
   alertPrefs,
   medicalConditions,
+  notificationPermission,
+  notificationHistory,
   onToggleAlertPref,
+  onRequestNotificationPermission,
+  onSendTestNotification,
+  onClearNotificationHistory,
   onSelectStation,
   onClose,
 }: NotificationsModalProps) {
+  const [isRequestingPerm, setIsRequestingPerm] = useState(false);
+
   if (!isOpen || stations.length === 0) return null;
 
   const sampleAssessment = evaluateForMedicalProfile(stations[0], medicalConditions);
@@ -502,7 +519,7 @@ export function NotificationsModal({
     {
       key: 'morning08',
       title: 'Өглөөний 08:00 цагийн мэдээ',
-      subtitle: 'Өдрийн эхэнд N95 маск зүүх эсэхийг сануулна',
+      subtitle: 'Өдрийн эхэнд агаарын байдал ба таны биед тохирсон зөвлөгөөг сануулна',
     },
     {
       key: 'windDrop',
@@ -510,6 +527,36 @@ export function NotificationsModal({
       subtitle: 'Утаа тогтох нөхцөл үүсмэгц мэдэгдэх',
     },
   ];
+
+  const handleRequestPermission = async () => {
+    setIsRequestingPerm(true);
+    try {
+      await onRequestNotificationPermission();
+    } finally {
+      setIsRequestingPerm(false);
+    }
+  };
+
+  const permBadge =
+    notificationPermission === 'granted'
+      ? {
+          label: 'Хөтчийн мэдэгдэл идэвхтэй',
+          cls: 'bg-vivid-lime/15 border-vivid-lime/45 text-vivid-lime-text',
+        }
+      : notificationPermission === 'denied'
+        ? {
+            label: 'Апп доторх мэдэгдэл (Хөтөч хаалттай)',
+            cls: 'bg-hot-coral/15 border-hot-coral/45 text-hot-coral-text',
+          }
+        : notificationPermission === 'default'
+          ? {
+              label: 'Зөвшөөрөл өгөөгүй',
+              cls: 'bg-electric-cyan/15 border-electric-cyan/45 text-electric-cyan-text',
+            }
+          : {
+              label: 'Апп доторх шууд мэдэгдэл',
+              cls: 'bg-electric-cyan/15 border-electric-cyan/45 text-electric-cyan-text',
+            };
 
   return (
     <div
@@ -530,10 +577,10 @@ export function NotificationsModal({
             </div>
             <div className="flex items-center gap-2">
               <h2 id="alerts-modal-title" className="text-base font-bold text-on-surface">
-                Сэрэмжлүүлэг ба Мэдээ
+                Сэрэмжлүүлэг ба Мэдэгдэл
               </h2>
               <span className="px-2 py-0.5 rounded-full bg-neon-magenta/15 border border-neon-magenta/45 text-[10px] font-bold text-neon-magenta-text">
-                Шинэ
+                Шууд
               </span>
             </div>
           </div>
@@ -548,6 +595,47 @@ export function NotificationsModal({
         </div>
 
         <div className="flex flex-col gap-4 overflow-y-auto pr-1">
+          {/* Мэдэгдэл илгээх удирдлага (Browser Push + In-App Live Alerts) */}
+          <div className="rounded-xl bg-surface-container border border-electric-cyan/40 p-3.5 flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-on-surface flex items-center gap-1.5">
+                <BellRing className="w-3.5 h-3.5 text-electric-cyan-text" aria-hidden="true" />
+                Мэдэгдэл илгээх суваг
+              </span>
+              <span className={`px-2 py-0.5 rounded-md border text-[10px] font-bold ${permBadge.cls}`}>
+                {permBadge.label}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {notificationPermission !== 'granted' && notificationPermission !== 'unsupported' && (
+                <button
+                  type="button"
+                  disabled={isRequestingPerm}
+                  onClick={() => void handleRequestPermission()}
+                  className="flex-1 min-w-[140px] py-2 px-3 rounded-lg bg-electric-cyan text-[#0f172a] text-xs font-bold flex items-center justify-center gap-1.5 hover:opacity-90 active:scale-[0.98] transition-all cursor-pointer disabled:opacity-60"
+                >
+                  <BellRing className="w-3.5 h-3.5" aria-hidden="true" />
+                  {isRequestingPerm ? 'Зөвшөөрөл авч...' : 'Мэдэгдэл зөвшөөрөх'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onSendTestNotification}
+                className="flex-1 min-w-[140px] py-2 px-3 rounded-lg bg-neon-magenta/15 border border-neon-magenta/50 text-neon-magenta-text text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-neon-magenta/25 active:scale-[0.98] transition-all cursor-pointer"
+              >
+                <Send className="w-3.5 h-3.5" aria-hidden="true" />
+                Мэдэгдэл илгээх (Турших)
+              </button>
+            </div>
+
+            <p className="text-[11px] text-on-surface-variant leading-relaxed">
+              {notificationPermission === 'granted'
+                ? 'Агаарын чанар аюултай түвшинд хүрэхэд хөтөч болон апп дотор шууд мэдэгдэл ирнэ.'
+                : 'Хөтчийн зөвшөөрөл өгвөл дэлгэц дээр push мэдэгдэл гарна. Зөвшөөрөл хаалттай үед ч апп доторх шууд анхааруулга ажиллана.'}
+            </p>
+          </div>
+
           {/* Яаралтай анхааруулга (Urgent Alert Banner with Top Gradient Strip) */}
           {highestStation && highestStation.aqi > sampleAssessment.safeLimit && (
             <button
@@ -572,8 +660,8 @@ export function NotificationsModal({
                 {highestStation.name} орчимд бохирдол өндөр байна
               </p>
               <p className="text-xs text-on-surface-variant mt-1 leading-relaxed">
-                PM2.5 {highestStation.pm25} µg/m³ хүрлээ. Гадуур зорчих бол заавал N95 маск зүүнэ
-                үү.
+                PM2.5 {highestStation.pm25} µg/m³ хүрлээ.{' '}
+                {evaluateForMedicalProfile(highestStation, medicalConditions).actionHeadline}.
               </p>
             </button>
           )}
@@ -619,7 +707,7 @@ export function NotificationsModal({
           {dangerStations.length > 0 && (
             <div className="flex flex-col gap-2">
               <p className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant">
-                Эрсдэлтэй бүсүүд (N95 маск шаардлагатай)
+                Өнөөдөр эрсдэлтэй бүсүүд
               </p>
               {dangerStations.map((station) => {
                 const assessment = evaluateForMedicalProfile(station, medicalConditions);
@@ -636,7 +724,7 @@ export function NotificationsModal({
                     <div className="min-w-0">
                       <p className="text-sm font-medium text-on-surface truncate">{station.name}</p>
                       <p className="text-xs text-on-surface-variant truncate">
-                        {assessment.maskHeadline}
+                        {assessment.actionHeadline}
                       </p>
                     </div>
                     <span
@@ -649,6 +737,84 @@ export function NotificationsModal({
               })}
             </div>
           )}
+
+          {/* Илгээсэн мэдэгдлүүдийн түүх */}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-semibold uppercase tracking-wider text-on-surface-variant flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5 text-vivid-lime-text" aria-hidden="true" />
+                Илгээсэн мэдэгдлүүд ({notificationHistory.length})
+              </h3>
+              {notificationHistory.length > 0 && (
+                <button
+                  type="button"
+                  onClick={onClearNotificationHistory}
+                  className="text-[11px] font-semibold text-on-surface-variant hover:text-hot-coral-text flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3 h-3" aria-hidden="true" />
+                  Цэвэрлэх
+                </button>
+              )}
+            </div>
+
+            {notificationHistory.length === 0 ? (
+              <div className="p-3 rounded-xl bg-surface-container border border-outline-variant/50 text-xs text-on-surface-variant text-center">
+                Одоогоор мэдэгдэл илгээгдээгүй байна. Дээрх &ldquo;Мэдэгдэл илгээх&rdquo; товчийг
+                дарж шалгана уу.
+              </div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {notificationHistory.slice(0, 6).map((item) => {
+                  const targetStation = item.stationId
+                    ? stations.find((s) => s.id === item.stationId)
+                    : undefined;
+                  const borderCls =
+                    item.severity === 'danger'
+                      ? 'border-neon-magenta/45'
+                      : item.severity === 'warning'
+                        ? 'border-aqi-sensitive/45'
+                        : 'border-electric-cyan/40';
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        if (targetStation) {
+                          onSelectStation(targetStation);
+                          onClose();
+                        }
+                      }}
+                      className={`w-full text-left p-3 rounded-xl bg-surface-container-lowest border ${borderCls} flex flex-col gap-1 transition-colors ${
+                        targetStation ? 'hover:bg-surface-container cursor-pointer' : 'cursor-default'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-bold text-on-surface truncate">
+                          {item.title}
+                        </span>
+                        <span className="shrink-0 text-[10px] text-on-surface-variant tabular-nums">
+                          {item.createdAt}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-on-surface-variant leading-relaxed">
+                        {item.body}
+                      </p>
+                      <div className="flex items-center gap-2 mt-0.5">
+                        <span className="text-[10px] font-semibold text-electric-cyan-text">
+                          {item.deliveredViaBrowser ? 'Хөтөч + Апп' : 'Апп доторх мэдэгдэл'}
+                        </span>
+                        {item.aqi !== undefined && (
+                          <span className="text-[10px] font-bold text-neon-magenta-text tabular-nums">
+                            AQI {item.aqi}
+                          </span>
+                        )}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           {/* Сүүлийн мэдээ (News Feed) */}
           <div className="flex flex-col gap-2">

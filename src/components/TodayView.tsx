@@ -294,12 +294,12 @@ export function TodayView({
             </div>
           </section>
 
-          {/* Mask Alert Banner when Dangerous */}
-          {assessment.maskLevel !== 'none' && (
+          {/* Disease & AQI Tailored Alert Banner */}
+          {assessment.alertLevel !== 'low' && (
             <div className="bg-aqi-unhealthy/12 border border-hot-coral/50 glow-urgent rounded-2xl px-3.5 py-2.5 flex items-center gap-2.5 text-neon-magenta-text">
               <ShieldAlert className="w-5 h-5 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
-                <p className="text-xs font-bold">{assessment.maskHeadline}</p>
+                <p className="text-xs font-bold">{assessment.actionHeadline}</p>
                 <p className="text-[11px] text-on-surface-variant truncate">
                   {assessment.stayLimitText}
                 </p>
@@ -644,14 +644,14 @@ export function TodayView({
                 </div>
               </div>
 
-              {/* Mask Alert Banner when Dangerous */}
-              {assessment.maskLevel !== 'none' && (
+              {/* Disease & AQI Tailored Alert Banner */}
+              {assessment.alertLevel !== 'low' && (
                 <div className="mt-4 px-4 py-2.5 rounded-xl bg-aqi-unhealthy/12 border border-hot-coral/50 glow-urgent text-neon-magenta-text flex items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-2 font-bold">
+                  <div className="flex items-center gap-2 font-bold min-w-0">
                     <ShieldAlert className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>{assessment.maskHeadline}</span>
+                    <span className="truncate">{assessment.actionHeadline}</span>
                   </div>
-                  <span className="text-on-surface-variant font-medium truncate">
+                  <span className="text-on-surface-variant font-medium shrink-0">
                     {assessment.stayLimitText}
                   </span>
                 </div>
@@ -848,7 +848,7 @@ export function TodayView({
                   onClick={() => onNavigateTab('map')}
                   className="w-full py-2.5 px-4 rounded-xl bg-vivid-lime/15 border border-vivid-lime/45 text-vivid-lime-text text-xs font-bold hover:bg-vivid-lime/25 transition-colors cursor-pointer"
                 >
-                  Интерактив газрын зураг дээр бүх 23 цэгийг харах
+                  Интерактив газрын зураг дээр бүх {stations.length} цэгийг харах
                 </button>
               </section>
             </div>

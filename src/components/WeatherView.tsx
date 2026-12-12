@@ -41,7 +41,7 @@ export function WeatherView({ stations, selectedStation }: WeatherViewProps) {
   const districtComparison = useMemo(
     () =>
       stations
-        .filter((s) => s.category === 'duureg' && !s.isOuterDistrict)
+        .filter((s) => s.category === 'duureg')
         .sort((a, b) => a.aqi - b.aqi),
     [stations]
   );
@@ -592,7 +592,7 @@ export function WeatherView({ stations, selectedStation }: WeatherViewProps) {
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-on-surface flex items-center gap-2">
               <Activity className="w-4 h-4 text-electric-cyan-text" aria-hidden="true" />
-              Төвийн 6 дүүргийн харьцуулалт (Одоогийн байдлаар)
+              9 дүүргийн харьцуулалт (Одоогийн байдлаар)
             </h3>
             <span className="text-xs text-on-surface-variant">Цэвэрээс их рүү</span>
           </div>
