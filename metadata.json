@@ -1,6 +1,6 @@
 {
   "name": "Улаанбаатар — Агаарын чанар",
   "description": "Улаанбаатар хотын дүүргүүдийн агаарын чанарын индекс (AQI), газрын зураг, эрүүл мэндийн зөвлөгөө болон хамгаалалтын барааны мэдээлэл.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["geolocation"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -184,14 +184,15 @@ export default function App() {
         )[0];
         if (nearest) return String(nearest.uid);
       }
-      return String(waqiStations[0].uid);
+      const firstWaqi = waqiStations[0];
+      return firstWaqi ? String(firstWaqi.uid) : null;
     },
     [waqiStations]
   );
 
   // Initialize active insight station UID once /api/air (cache/latest) stations hydrate
   useEffect(() => {
-    if (waqiStations.length === 0) return;
+    if (waqiStations.length === 0 || !selectedStation) return;
     setActiveInsightUid((prev) => {
       if (prev && waqiStations.some((w) => String(w.uid) === prev)) {
         return prev;
@@ -229,10 +230,11 @@ export default function App() {
           .sort((a, b) => a.distKm - b.distKm);
 
         let matchedDistKm: number | null = null;
-        if (withUiDist.length > 0) {
+        const firstUi = withUiDist[0];
+        if (firstUi) {
           setPredictedStation(null);
-          setSelectedStationId(withUiDist[0].st.id);
-          matchedDistKm = Number(withUiDist[0].distKm.toFixed(1));
+          setSelectedStationId(firstUi.st.id);
+          matchedDistKm = Number(firstUi.distKm.toFixed(1));
         }
 
         // Match nearest live WAQI station from cache/latest for /api/insight?station=<uid>
@@ -240,9 +242,10 @@ export default function App() {
           const withWaqiDist = waqiStations
             .map((w) => ({ w, distKm: haversineKm(userLat, userLon, w.lat, w.lon) }))
             .sort((a, b) => a.distKm - b.distKm);
-          if (withWaqiDist.length > 0) {
-            setActiveInsightUid(String(withWaqiDist[0].w.uid));
-            matchedDistKm = Number(withWaqiDist[0].distKm.toFixed(1));
+          const firstWaqi = withWaqiDist[0];
+          if (firstWaqi) {
+            setActiveInsightUid(String(firstWaqi.w.uid));
+            matchedDistKm = Number(firstWaqi.distKm.toFixed(1));
           }
         }
 
@@ -571,6 +574,7 @@ export default function App() {
   }, [dispatchAppNotification]);
 
   const handleSendTestNotification = useCallback(() => {
+    if (!selectedStation) return;
     const worst = [...stations].sort((a, b) => b.aqi - a.aqi)[0] ?? selectedStation;
     const assessment = evaluateForMedicalProfile(worst, medicalConditions);
     const selectedAssessment = evaluateForMedicalProfile(selectedStation, medicalConditions);
@@ -623,9 +627,9 @@ export default function App() {
 
   // Automatic real-time AQI, wind-drop & morning-08:00 alert triggers
   useEffect(() => {
-    if (stations.length === 0) return;
-
     const worstStation = [...stations].sort((a, b) => b.aqi - a.aqi)[0];
+    if (!worstStation || !selectedStation) return;
+
     const worstAssessment = evaluateForMedicalProfile(worstStation, medicalConditions);
     const selectedAssessment = evaluateForMedicalProfile(selectedStation, medicalConditions);
 
@@ -816,7 +820,9 @@ export default function App() {
   };
 
   const hasDangerAlerts = useMemo(() => {
-    const sample = evaluateForMedicalProfile(stations[0], medicalConditions);
+    const firstStation = stations[0];
+    if (!firstStation) return false;
+    const sample = evaluateForMedicalProfile(firstStation, medicalConditions);
     return stations.some((s) => s.aqi > sample.dangerLimit);
   }, [stations, medicalConditions]);
 
@@ -824,6 +830,8 @@ export default function App() {
     () => notificationHistory.filter((n) => !n.read).length,
     [notificationHistory]
   );
+
+  if (!selectedStation) return null;
 
   return (
     <div className="min-h-dvh flex flex-col bg-surface neon-canvas-bg transition-colors duration-300">

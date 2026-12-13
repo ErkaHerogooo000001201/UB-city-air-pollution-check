@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   Activity,
   Bot,
@@ -66,11 +66,13 @@ export function AdviceView({
   medicalConditions,
   onOpenMedicalModal,
 }: AdviceViewProps) {
+  const gaugeUid = useId().replace(/:/g, '');
+  const exposureGradId = `${gaugeUid}-exposure`;
   const tier = getAqiTier(selectedStation.aqi);
   const assessment = evaluateForMedicalProfile(selectedStation, medicalConditions);
   const todayKey = getLocalDateKey();
 
-  const [activeGroupId, setActiveGroupId] = useState<string | null>(VULNERABLE_GROUPS[0].id);
+  const [activeGroupId, setActiveGroupId] = useState<string | null>(VULNERABLE_GROUPS[0]?.id ?? null);
   const [outdoorMins, setOutdoorMins] = useState<number>(45);
 
   const [checkedProtection, setCheckedProtection] = useState<string[]>(() => {
@@ -449,7 +451,7 @@ export function AdviceView({
             <div className="relative w-28 h-28 shrink-0 flex items-center justify-center">
               <svg viewBox="0 0 112 112" className="w-full h-full -rotate-90">
                 <defs>
-                  <linearGradient id="exposureGradient" x1="0" y1="0" x2="1" y2="1">
+                  <linearGradient id={exposureGradId} x1="0" y1="0" x2="1" y2="1">
                     <stop offset="0%" stopColor="var(--neon-cyan)" />
                     <stop offset="100%" stopColor="var(--neon-amber)" />
                   </linearGradient>
@@ -467,7 +469,7 @@ export function AdviceView({
                   cy="56"
                   r={ringRadius}
                   fill="none"
-                  stroke="url(#exposureGradient)"
+                  stroke={`url(#${exposureGradId})`}
                   strokeWidth="10"
                   strokeLinecap="round"
                   strokeDasharray={ringCircumference}
@@ -664,8 +666,8 @@ export function AdviceView({
               card: 'border-deep-violet/45 neon-glow-violet',
               num: 'bg-deep-violet/15 text-deep-violet-text border-deep-violet/40',
             },
-          ];
-          const st = styles[idx % styles.length];
+          ] as const;
+          const st = styles[idx % styles.length] ?? styles[0];
           return (
             <div
               key={idx}

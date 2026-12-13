@@ -901,14 +901,19 @@ function aqiToPm25(aqi: number): number {
   return Math.round(250.5 + ((aqi - 301) / 199) * 249.5);
 }
 
-function windDegToMongolian(deg?: number): string {
-  if (deg === undefined || !Number.isFinite(deg)) return 'БХ';
-  const dirs = ['Х', 'ЗХ', 'З', 'ЗӨ', 'Ө', 'БӨ', 'Б', 'БХ'];
-  return dirs[Math.round(deg / 45) % 8];
+function isFiniteNum(v: unknown): v is number {
+  return typeof v === 'number' && Number.isFinite(v);
 }
 
-function wmoCodeToMongolian(code?: number): string {
-  if (code === undefined) return 'Цэлмэг';
+function windDegToMongolian(deg?: number | null): string {
+  if (!isFiniteNum(deg)) return 'БХ';
+  const dirs = ['Х', 'ЗХ', 'З', 'ЗӨ', 'Ө', 'БӨ', 'Б', 'БХ'];
+  const idx = ((Math.round(deg / 45) % 8) + 8) % 8;
+  return dirs[idx] ?? 'БХ';
+}
+
+function wmoCodeToMongolian(code?: number | null): string {
+  if (!isFiniteNum(code)) return 'Цэлмэг';
   if (code === 0) return 'Тунгалаг цэлмэг';
   if (code === 1 || code === 2) return 'Сийрэг үүлтэй';
   if (code === 3) return 'Үүлэрхэг';
@@ -1132,22 +1137,21 @@ export async function fetchAndMergeOfficialLiveStations(
       : (payload?.sourceLabel ?? 'Open-Meteo бодит цагийн мэдээлэл');
 
   const wCurrent = payload?.weather?.current;
-  const liveTemp =
-    wCurrent?.temperature_2m !== undefined ? Math.round(wCurrent.temperature_2m) : undefined;
-  const liveFeelsLike =
-    wCurrent?.apparent_temperature !== undefined
-      ? Math.round(wCurrent.apparent_temperature)
-      : undefined;
-  const liveHumidity =
-    wCurrent?.relative_humidity_2m !== undefined
-      ? Math.round(wCurrent.relative_humidity_2m)
-      : undefined;
-  const livePressure =
-    wCurrent?.surface_pressure !== undefined ? Math.round(wCurrent.surface_pressure) : undefined;
-  const liveWindMs =
-    wCurrent?.wind_speed_10m !== undefined
-      ? Math.max(1, Math.round(wCurrent.wind_speed_10m / 3.6))
-      : undefined;
+  const liveTemp = isFiniteNum(wCurrent?.temperature_2m)
+    ? Math.round(wCurrent.temperature_2m)
+    : undefined;
+  const liveFeelsLike = isFiniteNum(wCurrent?.apparent_temperature)
+    ? Math.round(wCurrent.apparent_temperature)
+    : undefined;
+  const liveHumidity = isFiniteNum(wCurrent?.relative_humidity_2m)
+    ? Math.round(wCurrent.relative_humidity_2m)
+    : undefined;
+  const livePressure = isFiniteNum(wCurrent?.surface_pressure)
+    ? Math.round(wCurrent.surface_pressure)
+    : undefined;
+  const liveWindMs = isFiniteNum(wCurrent?.wind_speed_10m)
+    ? Math.max(1, Math.round(wCurrent.wind_speed_10m / 3.6))
+    : undefined;
   const liveWindDir = windDegToMongolian(wCurrent?.wind_direction_10m);
   const liveCondition = wmoCodeToMongolian(wCurrent?.weather_code);
 
@@ -1162,13 +1166,18 @@ export async function fetchAndMergeOfficialLiveStations(
 
     const points: HourlyPoint[] = [];
     for (let i = 0; i < times.length && points.length < 12; i += 2) {
-      const hourStr = times[i].slice(11, 16) || `${String(i).padStart(2, '0')}:00`;
-      const ptAqi = Math.max(10, Math.round(aqis[i] ?? 50));
-      const ptPm = Math.max(2, Math.round(pms[i] ?? aqiToPm25(ptAqi)));
-      const ptTemp =
-        wTemps[i] !== undefined ? Math.round(wTemps[i]) : (liveTemp ?? -15);
-      const ptWind =
-        wWinds[i] !== undefined ? Math.max(1, Math.round(wWinds[i] / 3.6)) : (liveWindMs ?? 2);
+      const timeIso = times[i] ?? '';
+      const hourStr = timeIso.slice(11, 16) || `${String(i).padStart(2, '0')}:00`;
+      const rawAqi = aqis[i];
+      const ptAqi = isFiniteNum(rawAqi) ? Math.max(10, Math.round(rawAqi)) : 50;
+      const rawPm = pms[i];
+      const ptPm = isFiniteNum(rawPm) ? Math.max(2, Math.round(rawPm)) : aqiToPm25(ptAqi);
+      const rawTemp = wTemps[i];
+      const ptTemp = isFiniteNum(rawTemp) ? Math.round(rawTemp) : (liveTemp ?? -15);
+      const rawWind = wWinds[i];
+      const ptWind = isFiniteNum(rawWind)
+        ? Math.max(1, Math.round(rawWind / 3.6))
+        : (liveWindMs ?? 2);
       points.push({ hour: hourStr, aqi: ptAqi, pm25: ptPm, temp: ptTemp, wind: ptWind });
     }
     if (points.length >= 6) {
@@ -1188,13 +1197,19 @@ export async function fetchAndMergeOfficialLiveStations(
 
     baseWeeklyTemplate = dTimes.slice(0, 7).map((isoDate, idx) => {
       const dt = new Date(`${isoDate}T12:00:00`);
-      const label = idx === 0 ? 'Өнөөдөр' : idx === 1 ? 'Маргааш' : dayNames[dt.getDay()];
-      const wMs = winds[idx] !== undefined ? Math.max(1, Math.round(winds[idx] / 3.6)) : (liveWindMs ?? 2);
+      const dayName = dayNames[dt.getDay()] ?? 'Өдөр';
+      const label = idx === 0 ? 'Өнөөдөр' : idx === 1 ? 'Маргааш' : dayName;
+      const rawWind = winds[idx];
+      const wMs = isFiniteNum(rawWind) ? Math.max(1, Math.round(rawWind / 3.6)) : (liveWindMs ?? 2);
+      const rawHigh = highs[idx];
+      const rawLow = lows[idx];
+      const high = isFiniteNum(rawHigh) ? Math.round(rawHigh) : (liveTemp ?? -10);
+      const low = isFiniteNum(rawLow) ? Math.round(rawLow) : high - 8;
       return {
         day: label,
         condition: wmoCodeToMongolian(codes[idx]),
-        high: Math.round(highs[idx]),
-        low: Math.round(lows[idx]),
+        high,
+        low,
         wind: wMs,
         expectedAqi: 50,
       };
@@ -1229,32 +1244,37 @@ export async function fetchAndMergeOfficialLiveStations(
           .map((o) => ({ o, d: haversineKm(coord.lat, coord.lon, o.lat, o.lon) }))
           .sort((a, b) => a.d - b.d);
 
-        // If very close (< 1.6 km) to a real ground monitor, lock closely to that monitor
-        if (withDist[0].d < 1.6) {
-          computedAqi = withDist[0].o.aqi;
-        } else {
-          // IDW across closest official stations + Open-Meteo point for outer/elevated regions
-          const top = withDist.slice(0, 3);
-          const weights = top.map((x) => 1 / Math.pow(Math.max(0.6, x.d), 2));
-          const wSum = weights.reduce((a, b) => a + b, 0);
-          const officialIdw = top.reduce(
-            (acc, x, i) => acc + x.o.aqi * (weights[i] / wSum),
-            0
-          );
+        const nearestOfficial = withDist[0];
+        if (nearestOfficial) {
+          // If very close (< 1.6 km) to a real ground monitor, lock closely to that monitor
+          if (nearestOfficial.d < 1.6) {
+            computedAqi = nearestOfficial.o.aqi;
+          } else {
+            // IDW across closest official stations + Open-Meteo point for outer/elevated regions
+            const top = withDist.slice(0, 3);
+            const weights = top.map((x) => 1 / Math.pow(Math.max(0.6, x.d), 2));
+            const wSum = weights.reduce((a, b) => a + b, 0) || 1;
+            const officialIdw = top.reduce(
+              (acc, x, i) => acc + x.o.aqi * ((weights[i] ?? 0) / wSum),
+              0
+            );
 
-          // Blend with nearest Open-Meteo grid reading (higher weight for far outer districts like Baganuur)
-          let omAqi = centerOmAqi;
-          if (omPoints.length > 0) {
-            const nearestOm = [...omPoints].sort(
-              (a, b) =>
-                haversineKm(coord.lat, coord.lon, a.lat, a.lon) -
-                haversineKm(coord.lat, coord.lon, b.lat, b.lon)
-            )[0];
-            omAqi = nearestOm.aqi;
+            // Blend with nearest Open-Meteo grid reading (higher weight for far outer districts like Baganuur)
+            let omAqi = centerOmAqi;
+            if (omPoints.length > 0) {
+              const nearestOm = [...omPoints].sort(
+                (a, b) =>
+                  haversineKm(coord.lat, coord.lon, a.lat, a.lon) -
+                  haversineKm(coord.lat, coord.lon, b.lat, b.lon)
+              )[0];
+              if (nearestOm) {
+                omAqi = nearestOm.aqi;
+              }
+            }
+
+            const outerShare = st.isOuterDistrict ? 0.55 : nearestOfficial.d > 8 ? 0.35 : 0.15;
+            computedAqi = Math.round(officialIdw * (1 - outerShare) + omAqi * outerShare);
           }
-
-          const outerShare = st.isOuterDistrict ? 0.55 : withDist[0].d > 8 ? 0.35 : 0.15;
-          computedAqi = Math.round(officialIdw * (1 - outerShare) + omAqi * outerShare);
         }
       } else if (omPoints.length > 0) {
         const nearestOm = [...omPoints].sort(
@@ -1262,7 +1282,9 @@ export async function fetchAndMergeOfficialLiveStations(
             haversineKm(coord.lat, coord.lon, a.lat, a.lon) -
             haversineKm(coord.lat, coord.lon, b.lat, b.lon)
         )[0];
-        computedAqi = Math.max(12, Math.round(nearestOm.aqi));
+        if (nearestOm) {
+          computedAqi = Math.max(12, Math.round(nearestOm.aqi));
+        }
       }
     }
 
@@ -1564,8 +1586,10 @@ export function predictPollutionAtMapPoint(
   districtHint = 'Ойролцоох станцуудын интерполяц',
   sourceStations: Station[] = STATIONS
 ): Station {
-  const innerStations = sourceStations.filter((s) => !s.isOuterDistrict);
-  const ranked = innerStations
+  const pool = sourceStations.length > 0 ? sourceStations : STATIONS;
+  const innerStations = pool.filter((s) => !s.isOuterDistrict);
+  const candidates = innerStations.length > 0 ? innerStations : pool;
+  const ranked = candidates
     .map((st) => {
       const dx = st.desktopPos.left - desktopPos.left;
       const dy = st.desktopPos.top - desktopPos.top;
@@ -1575,38 +1599,58 @@ export function predictPollutionAtMapPoint(
     .sort((a, b) => a.dist - b.dist)
     .slice(0, 3);
 
+  const lead = ranked[0]?.station ?? pool[0] ?? STATIONS[0]!;
   const weights = ranked.map((r) => 1 / (r.dist * r.dist));
-  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0) || 1;
 
-  const aqi = Math.round(
-    ranked.reduce((acc, r, i) => acc + r.station.aqi * (weights[i] / totalWeight), 0)
-  );
-  const pm25 = Math.round(
-    ranked.reduce((acc, r, i) => acc + r.station.pm25 * (weights[i] / totalWeight), 0)
-  );
-  const temp = Math.round(
-    ranked.reduce((acc, r, i) => acc + r.station.temp * (weights[i] / totalWeight), 0)
-  );
-  const wind = Math.max(
-    1,
-    Math.round(ranked.reduce((acc, r, i) => acc + r.station.wind * (weights[i] / totalWeight), 0))
-  );
+  const aqi =
+    ranked.length > 0
+      ? Math.round(
+          ranked.reduce((acc, r, i) => acc + r.station.aqi * ((weights[i] ?? 0) / totalWeight), 0)
+        )
+      : lead.aqi;
+  const pm25 =
+    ranked.length > 0
+      ? Math.round(
+          ranked.reduce((acc, r, i) => acc + r.station.pm25 * ((weights[i] ?? 0) / totalWeight), 0)
+        )
+      : lead.pm25;
+  const temp =
+    ranked.length > 0
+      ? Math.round(
+          ranked.reduce((acc, r, i) => acc + r.station.temp * ((weights[i] ?? 0) / totalWeight), 0)
+        )
+      : lead.temp;
+  const wind =
+    ranked.length > 0
+      ? Math.max(
+          1,
+          Math.round(
+            ranked.reduce(
+              (acc, r, i) => acc + r.station.wind * ((weights[i] ?? 0) / totalWeight),
+              0
+            )
+          )
+        )
+      : lead.wind;
 
   const predictedSources = ranked.map((r, i) => ({
     name: r.station.name,
     aqi: r.station.aqi,
-    weightPct: Math.round((weights[i] / totalWeight) * 100),
+    weightPct: Math.round(((weights[i] ?? 0) / totalWeight) * 100),
   }));
 
   const slug = normalizeGalig(placeName).replace(/\s+/g, '_') || 'custom';
 
-  const geoWeights = ranked.map((r, i) => {
-    const c =
-      r.station.lat !== undefined && r.station.lon !== undefined
-        ? { lat: r.station.lat, lon: r.station.lon }
-        : STATION_COORDS[r.station.id];
-    return c ? { c, w: weights[i] } : null;
-  }).filter((item): item is { c: { lat: number; lon: number }; w: number } => Boolean(item));
+  const geoWeights = ranked
+    .map((r, i) => {
+      const c =
+        r.station.lat !== undefined && r.station.lon !== undefined
+          ? { lat: r.station.lat, lon: r.station.lon }
+          : STATION_COORDS[r.station.id];
+      return c ? { c, w: weights[i] ?? 0 } : null;
+    })
+    .filter((item): item is { c: { lat: number; lon: number }; w: number } => Boolean(item));
 
   const geoWeightSum = geoWeights.reduce((acc, g) => acc + g.w, 0);
   const predictedLat =
@@ -1637,19 +1681,19 @@ export function predictPollutionAtMapPoint(
     temp,
     feelsLike: temp - 5,
     wind,
-    windDir: ranked[0].station.windDir,
-    humidity: ranked[0].station.humidity,
-    pressure: ranked[0].station.pressure,
+    windDir: lead.windDir,
+    humidity: lead.humidity,
+    pressure: lead.pressure,
     visibilityKm: Number(Math.max(1.8, Math.min(13, 180 / Math.max(15, aqi))).toFixed(1)),
-    weatherCondition: ranked[0].station.weatherCondition,
-    updatedAt: ranked[0].station.updatedAt,
+    weatherCondition: lead.weatherCondition,
+    updatedAt: lead.updatedAt,
     desktopPos,
     mobilePos,
     hourlyOffset: 0,
     aliases: [],
     isPredicted: true,
     predictedSources,
-    waqiUid: ranked[0].station.waqiUid,
+    waqiUid: lead.waqiUid,
     lat: predictedLat,
     lon: predictedLon,
   };
@@ -2385,10 +2429,11 @@ export function evaluateForMedicalProfile(
   station: Station,
   conditions: MedicalConditionId[]
 ): PersonalizedAssessment {
+  const defaultMedical = MEDICAL_CONDITIONS[0]!;
   const active: MedicalConditionId[] = conditions.filter((c) => c !== 'none');
   const matchedOptions =
     active.length > 0 ? MEDICAL_CONDITIONS.filter((m) => active.includes(m.id)) : [];
-  const selectedOptions = matchedOptions.length > 0 ? matchedOptions : [MEDICAL_CONDITIONS[0]];
+  const selectedOptions = matchedOptions.length > 0 ? matchedOptions : [defaultMedical];
 
   const safeLimit = Math.min(...selectedOptions.map((m) => m.safeLimit));
   const dangerLimit = Math.min(...selectedOptions.map((m) => m.dangerLimit));
@@ -2419,13 +2464,13 @@ export function evaluateForMedicalProfile(
 
   // Pick strictest primary condition (lowest dangerLimit) and merge secondary condition if multiple are chosen
   const sortedByStrictness = [...selectedOptions].sort((a, b) => a.dangerLimit - b.dangerLimit);
-  const primaryId = sortedByStrictness[0].id;
-  const primaryPlan = getPlanForConditionAndBand(primaryId, aqiBand, station);
+  const primaryOpt = sortedByStrictness[0] ?? defaultMedical;
+  const primaryPlan = getPlanForConditionAndBand(primaryOpt.id, aqiBand, station);
 
   let adviceItems: [string, string, string] = [...primaryPlan.items];
-  if (sortedByStrictness.length > 1) {
-    const secondaryId = sortedByStrictness[1].id;
-    const secondaryPlan = getPlanForConditionAndBand(secondaryId, aqiBand, station);
+  const secondaryOpt = sortedByStrictness[1];
+  if (secondaryOpt) {
+    const secondaryPlan = getPlanForConditionAndBand(secondaryOpt.id, aqiBand, station);
     adviceItems = [primaryPlan.items[0], secondaryPlan.items[0], primaryPlan.items[2]];
   }
 
@@ -2492,8 +2537,8 @@ export function getWeeklyForecastForStation(station: Station): DailyForecast[] {
   ];
 
   return basePattern.map((d, offset) => {
-    const dayLabel =
-      offset === 0 ? 'Өнөөдөр' : offset === 1 ? 'Маргааш' : dayNames[(todayIdx + offset) % 7];
+    const dayName = dayNames[(todayIdx + offset) % 7] ?? 'Өдөр';
+    const dayLabel = offset === 0 ? 'Өнөөдөр' : offset === 1 ? 'Маргааш' : dayName;
     return {
       day: dayLabel,
       condition: d.cond,
@@ -2663,6 +2708,27 @@ export interface HistoryStatsBundle {
   points: Array<{ label: string; aqi: number; highlight?: 'min' | 'max' }>;
 }
 
+function buildHistoryStatsBundle(
+  subtitle: string,
+  raw: Array<{ label: string; aqi: number; highlight?: 'min' | 'max' }>,
+  cleanScale: number,
+  cleanBaseFloor: number
+): HistoryStatsBundle {
+  const fallbackPt = raw[0] ?? { label: 'Одоо', aqi: 50 };
+  const avg = Math.round(raw.reduce((s, p) => s + p.aqi, 0) / Math.max(1, raw.length));
+  const maxPt = [...raw].sort((a, b) => b.aqi - a.aqi)[0] ?? fallbackPt;
+  const minPt = [...raw].sort((a, b) => a.aqi - b.aqi)[0] ?? fallbackPt;
+  return {
+    subtitle,
+    avgAqi: avg,
+    avgPm25: aqiToPm25(avg),
+    cleanHoursPct: Math.max(cleanBaseFloor, Math.min(94, Math.round(100 - avg * cleanScale))),
+    cleanestLabel: `${minPt.label} • AQI ${minPt.aqi}`,
+    dirtiestLabel: `${maxPt.label} • AQI ${maxPt.aqi}`,
+    points: raw,
+  };
+}
+
 export function getHistoryStatsSeries(station: Station, range: StatsRange): HistoryStatsBundle {
   const base = station.aqi;
   const scale = Math.max(0.35, base / 145);
@@ -2677,18 +2743,7 @@ export function getHistoryStatsSeries(station: Station, range: StatsRange): Hist
       { label: 'Өнгөрсөн', aqi: Math.round(124 * scale) },
       { label: 'Одоо', aqi: base },
     ];
-    const avg = Math.round(raw.reduce((s, p) => s + p.aqi, 0) / raw.length);
-    const maxPt = [...raw].sort((a, b) => b.aqi - a.aqi)[0];
-    const minPt = [...raw].sort((a, b) => a.aqi - b.aqi)[0];
-    return {
-      subtitle: 'Сүүлийн 30 хоногийн агаарын чанарын дундаж',
-      avgAqi: avg,
-      avgPm25: aqiToPm25(avg),
-      cleanHoursPct: Math.max(18, Math.min(92, Math.round(100 - avg * 0.42))),
-      cleanestLabel: `${minPt.label} • AQI ${minPt.aqi}`,
-      dirtiestLabel: `${maxPt.label} • AQI ${maxPt.aqi}`,
-      points: raw,
-    };
+    return buildHistoryStatsBundle('Сүүлийн 30 хоногийн агаарын чанарын дундаж', raw, 0.42, 18);
   }
 
   if (range === '1y') {
@@ -2701,18 +2756,7 @@ export function getHistoryStatsSeries(station: Station, range: StatsRange): Hist
       { label: '1 сар', aqi: Math.round(176 * scale) },
       { label: 'Одоо', aqi: base },
     ];
-    const avg = Math.round(raw.reduce((s, p) => s + p.aqi, 0) / raw.length);
-    const maxPt = [...raw].sort((a, b) => b.aqi - a.aqi)[0];
-    const minPt = [...raw].sort((a, b) => a.aqi - b.aqi)[0];
-    return {
-      subtitle: 'Жилийн улирлын агаарын чанарын хэлбэлзэл',
-      avgAqi: avg,
-      avgPm25: aqiToPm25(avg),
-      cleanHoursPct: Math.max(28, Math.min(94, Math.round(100 - avg * 0.38))),
-      cleanestLabel: `${minPt.label} • AQI ${minPt.aqi}`,
-      dirtiestLabel: `${maxPt.label} • AQI ${maxPt.aqi}`,
-      points: raw,
-    };
+    return buildHistoryStatsBundle('Жилийн улирлын агаарын чанарын хэлбэлзэл', raw, 0.38, 28);
   }
 
   // 7 хоног (7 days)
@@ -2725,16 +2769,5 @@ export function getHistoryStatsSeries(station: Station, range: StatsRange): Hist
     { label: 'Бям', aqi: Math.max(14, Math.round(42 * scale)), highlight: 'min' as const },
     { label: 'Ням', aqi: base },
   ];
-  const avg = Math.round(raw.reduce((s, p) => s + p.aqi, 0) / raw.length);
-  const maxPt = [...raw].sort((a, b) => b.aqi - a.aqi)[0];
-  const minPt = [...raw].sort((a, b) => a.aqi - b.aqi)[0];
-  return {
-    subtitle: 'Сүүлийн 7 хоногийн агаарын чанарын индекс',
-    avgAqi: avg,
-    avgPm25: aqiToPm25(avg),
-    cleanHoursPct: Math.max(18, Math.min(94, Math.round(100 - avg * 0.44))),
-    cleanestLabel: `${minPt.label} • AQI ${minPt.aqi}`,
-    dirtiestLabel: `${maxPt.label} • AQI ${maxPt.aqi}`,
-    points: raw,
-  };
+  return buildHistoryStatsBundle('Сүүлийн 7 хоногийн агаарын чанарын индекс', raw, 0.44, 18);
 }

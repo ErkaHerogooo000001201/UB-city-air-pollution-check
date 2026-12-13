@@ -308,7 +308,7 @@ export function StationModal({
                   onClick={() => onSelectTheme(colorTheme === 'dark' ? 'original' : 'dark')}
                   className="px-2.5 py-1 rounded-lg bg-electric-cyan/15 border border-electric-cyan/40 text-xs font-semibold text-electric-cyan-text hover:bg-electric-cyan/25 cursor-pointer transition-colors"
                 >
-                  {activeThemeObj.name}
+                  {activeThemeObj?.name ?? 'Тохиргоо'}
                 </button>
               </div>
               <div className="px-3.5 py-2.5 flex items-center justify-between gap-2">
@@ -497,9 +497,10 @@ export function NotificationsModal({
 }: NotificationsModalProps) {
   const [isRequestingPerm, setIsRequestingPerm] = useState(false);
 
-  if (!isOpen || stations.length === 0) return null;
+  const firstStation = stations[0];
+  if (!isOpen || !firstStation) return null;
 
-  const sampleAssessment = evaluateForMedicalProfile(stations[0], medicalConditions);
+  const sampleAssessment = evaluateForMedicalProfile(firstStation, medicalConditions);
   const highestStation = [...stations].sort((a, b) => b.aqi - a.aqi)[0];
   const dangerStations = [...stations]
     .filter((s) => s.aqi > sampleAssessment.dangerLimit)

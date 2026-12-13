@@ -177,16 +177,18 @@ export default async function handler(req, res) {
         const cached = cachedSnap.data();
         const cachedText = typeof cached?.text === 'string' ? cached.text.trim() : '';
         if (cachedText.length > 0) {
+          const cachedLevel = typeof cached?.level === 'string' ? cached.level : rule.level;
+          const cachedRule = ADVICE_RULES.find((r) => r.level === cachedLevel) ?? rule;
           res.status(200).json({
             key,
             text: cachedText,
-            level: String(cached.level || rule.level),
+            level: cachedRule.level,
             station: String(cached.station || stationName),
             stationUid,
             aqi: stationAqi,
             avgAqi,
-            mask: rule.mask,
-            warn: rule.warn,
+            mask: cachedRule.mask,
+            warn: cachedRule.warn,
             cached: true,
             createdAt: toIsoString(cached.createdAt),
           });
@@ -198,7 +200,7 @@ export default async function handler(req, res) {
     }
 
     // 3. Not cached -> call Gemini Flash-Lite once with ONLY this station + matching rule row
-    const apiKey = process.env.GEMINI_API_KEY;
+    const apiKey = process.env.GEMINI_API_KEY || process.env.API_KEY;
     if (!apiKey) {
       res.status(503).json({
         code: 'AI_UNCONFIGURED',

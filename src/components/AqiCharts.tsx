@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { AirReadingPoint } from '../contexts/FirebaseContext';
 import {
   CityAirSummary,
@@ -15,6 +15,9 @@ interface HourlyAqiChartProps {
 }
 
 export function HourlyAqiChart({ station, medicalConditions }: HourlyAqiChartProps) {
+  const chartUid = useId().replace(/:/g, '');
+  const lineGradId = `${chartUid}-line`;
+  const areaGradId = `${chartUid}-area`;
   const series = getHourlySeriesForStation(station);
   const assessment = evaluateForMedicalProfile(station, medicalConditions);
   const [hoveredIdx, setHoveredIdx] = useState<number>(Math.min(7, series.length - 1));
@@ -52,17 +55,19 @@ export function HourlyAqiChart({ station, medicalConditions }: HourlyAqiChartPro
             {station.name} · 24 цагийн өөрчлөлт (Хязгаар: ≤ {assessment.safeLimit})
           </p>
         </div>
-        <div className="flex items-center gap-2 text-xs tabular-nums">
-          <span className="px-2 py-1 rounded-lg bg-surface-container border border-outline-variant/60 text-on-surface-variant">
-            {activePoint.hour}
-          </span>
-          <span className="px-2.5 py-1 rounded-lg bg-electric-cyan/15 border border-electric-cyan/40 font-bold text-electric-cyan-text">
-            AQI {activePoint.aqi}
-          </span>
-          <span className="px-2.5 py-1 rounded-lg bg-neon-magenta/15 border border-neon-magenta/40 font-bold text-neon-magenta-text">
-            PM2.5: {activePoint.pm25}
-          </span>
-        </div>
+        {activePoint && (
+          <div className="flex items-center gap-2 text-xs tabular-nums">
+            <span className="px-2 py-1 rounded-lg bg-surface-container border border-outline-variant/60 text-on-surface-variant">
+              {activePoint.hour}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-electric-cyan/15 border border-electric-cyan/40 font-bold text-electric-cyan-text">
+              AQI {activePoint.aqi}
+            </span>
+            <span className="px-2.5 py-1 rounded-lg bg-neon-magenta/15 border border-neon-magenta/40 font-bold text-neon-magenta-text">
+              PM2.5: {activePoint.pm25}
+            </span>
+          </div>
+        )}
       </div>
 
       <div className="w-full overflow-hidden">
@@ -73,12 +78,12 @@ export function HourlyAqiChart({ station, medicalConditions }: HourlyAqiChartPro
           aria-label={`${station.name} 24 цагийн агаарын чанарын график`}
         >
           <defs>
-            <linearGradient id="neonAqiLineGrad" x1="0" y1="0" x2="1" y2="0">
+            <linearGradient id={lineGradId} x1="0" y1="0" x2="1" y2="0">
               <stop offset="0%" stopColor="var(--neon-cyan)" />
               <stop offset="60%" stopColor="var(--neon-magenta)" />
               <stop offset="100%" stopColor="var(--neon-coral)" />
             </linearGradient>
-            <linearGradient id="neonAqiAreaGrad" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={areaGradId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="var(--neon-cyan)" stopOpacity="0.28" />
               <stop offset="55%" stopColor="var(--neon-magenta)" stopOpacity="0.1" />
               <stop offset="100%" stopColor="var(--neon-magenta)" stopOpacity="0" />
@@ -135,11 +140,11 @@ export function HourlyAqiChart({ station, medicalConditions }: HourlyAqiChartPro
             Хязгаар ({assessment.safeLimit})
           </text>
 
-          <path d={areaPath} fill="url(#neonAqiAreaGrad)" />
+          <path d={areaPath} fill={`url(#${areaGradId})`} />
           <path
             d={linePath}
             fill="none"
-            stroke="url(#neonAqiLineGrad)"
+            stroke={`url(#${lineGradId})`}
             strokeWidth="3"
             strokeLinecap="round"
             strokeLinejoin="round"
@@ -345,9 +350,12 @@ export function ReadingsHistoryMiniChart({
   readings,
   citySummary = null,
 }: ReadingsHistoryMiniChartProps) {
+  const miniUid = useId().replace(/:/g, '');
+  const areaGradId = `${miniUid}-readings-area`;
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
 
-  const latestReading = readings.length > 0 ? readings[readings.length - 1] : null;
+  const firstReading = readings[0] ?? null;
+  const latestReading = readings.length > 0 ? (readings[readings.length - 1] ?? null) : null;
   const displayIdx =
     activeIdx !== null && activeIdx < readings.length
       ? activeIdx
@@ -425,7 +433,7 @@ export function ReadingsHistoryMiniChart({
               aria-label="Сүүлийн 24 цагийн хотын дундаж AQI график"
             >
               <defs>
-                <linearGradient id="readingsMiniArea" x1="0" y1="0" x2="0" y2="1">
+                <linearGradient id={areaGradId} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="var(--neon-cyan)" stopOpacity="0.32" />
                   <stop offset="100%" stopColor="var(--neon-cyan)" stopOpacity="0" />
                 </linearGradient>
@@ -449,7 +457,7 @@ export function ReadingsHistoryMiniChart({
                 );
               })}
 
-              <path d={areaPath} fill="url(#readingsMiniArea)" />
+              <path d={areaPath} fill={`url(#${areaGradId})`} />
               <path
                 d={linePath}
                 fill="none"
@@ -497,7 +505,7 @@ export function ReadingsHistoryMiniChart({
                 fill="var(--color-on-surface-variant)"
                 className="tabular-nums"
               >
-                {readings[0].timeLabel}
+                {firstReading?.timeLabel}
               </text>
               <text
                 x={width - padX}

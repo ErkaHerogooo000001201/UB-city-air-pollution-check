@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -27,6 +27,9 @@ interface WeatherViewProps {
 }
 
 export function WeatherView({ stations, selectedStation }: WeatherViewProps) {
+  const statsUid = useId().replace(/:/g, '');
+  const statsLineGradId = `${statsUid}-line`;
+  const statsAreaGradId = `${statsUid}-area`;
   const hourly = getHourlySeriesForStation(selectedStation);
   const weekly = getWeeklyForecastForStation(selectedStation);
 
@@ -306,14 +309,16 @@ export function WeatherView({ stations, selectedStation }: WeatherViewProps) {
               Цаг дээр дарж тухайн цагийн AQI болон салхины хүлээгдэж буй төлөвийг харна уу
             </p>
           </div>
-          <div className="flex items-center gap-2 text-xs tabular-nums">
-            <span className="px-2.5 py-1 rounded-lg bg-electric-cyan/15 border border-electric-cyan/40 font-bold text-electric-cyan-text">
-              {activeHourPoint.hour} · AQI {activeHourPoint.aqi}
-            </span>
-            <span className="px-2.5 py-1 rounded-lg bg-surface-container border border-outline-variant/55 text-on-surface-variant">
-              Салхи {activeHourPoint.wind} м/с
-            </span>
-          </div>
+          {activeHourPoint && (
+            <div className="flex items-center gap-2 text-xs tabular-nums">
+              <span className="px-2.5 py-1 rounded-lg bg-electric-cyan/15 border border-electric-cyan/40 font-bold text-electric-cyan-text">
+                {activeHourPoint.hour} · AQI {activeHourPoint.aqi}
+              </span>
+              <span className="px-2.5 py-1 rounded-lg bg-surface-container border border-outline-variant/55 text-on-surface-variant">
+                Салхи {activeHourPoint.wind} м/с
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="flex items-stretch gap-2.5 overflow-x-auto pb-1 no-scrollbar snap-x">
@@ -456,12 +461,12 @@ export function WeatherView({ stations, selectedStation }: WeatherViewProps) {
               aria-label="Түүхэн AQI статистик график"
             >
               <defs>
-                <linearGradient id="statsLineGrad" x1="0" y1="0" x2="1" y2="0">
+                <linearGradient id={statsLineGradId} x1="0" y1="0" x2="1" y2="0">
                   <stop offset="0%" stopColor="var(--neon-cyan)" />
                   <stop offset="50%" stopColor="var(--neon-violet)" />
                   <stop offset="100%" stopColor="var(--neon-magenta)" />
                 </linearGradient>
-                <linearGradient id="statsAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                <linearGradient id={statsAreaGradId} x1="0" y1="0" x2="0" y2="1">
                   <stop offset="0%" stopColor="var(--neon-cyan)" stopOpacity="0.26" />
                   <stop offset="100%" stopColor="var(--neon-magenta)" stopOpacity="0.02" />
                 </linearGradient>
@@ -495,11 +500,11 @@ export function WeatherView({ stations, selectedStation }: WeatherViewProps) {
                 );
               })}
 
-              <path d={statAreaPath} fill="url(#statsAreaGrad)" />
+              <path d={statAreaPath} fill={`url(#${statsAreaGradId})`} />
               <path
                 d={statLinePath}
                 fill="none"
-                stroke="url(#statsLineGrad)"
+                stroke={`url(#${statsLineGradId})`}
                 strokeWidth="3"
                 strokeLinecap="round"
                 strokeLinejoin="round"

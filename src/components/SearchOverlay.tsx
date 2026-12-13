@@ -35,13 +35,12 @@ export function SearchOverlay({
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    if (isOpen) {
-      setQuery(initialQuery);
-      const timer = setTimeout(() => {
-        inputRef.current?.focus();
-      }, 40);
-      return () => clearTimeout(timer);
-    }
+    if (!isOpen) return undefined;
+    setQuery(initialQuery);
+    const timer = setTimeout(() => {
+      inputRef.current?.focus();
+    }, 40);
+    return () => clearTimeout(timer);
   }, [isOpen, initialQuery]);
 
   const rankedMatches = useMemo(() => {
@@ -75,8 +74,9 @@ export function SearchOverlay({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (rankedMatches.length > 0) {
-      onSelectStation(rankedMatches[0].station);
+    const firstMatch = rankedMatches[0];
+    if (firstMatch) {
+      onSelectStation(firstMatch.station);
       onClose();
     } else if (predictedPlace) {
       onSelectStation(predictedPlace);

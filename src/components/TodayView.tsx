@@ -159,8 +159,9 @@ export function TodayView({
                 value={quickSearch}
                 onChange={(e) => setQuickSearch(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && mobileSearchMatches.length > 0) {
-                    onSelectStation(mobileSearchMatches[0]);
+                  const firstMatch = mobileSearchMatches[0];
+                  if (e.key === 'Enter' && firstMatch) {
+                    onSelectStation(firstMatch);
                     setQuickSearch('');
                   }
                 }}
@@ -486,8 +487,9 @@ export function TodayView({
                 value={quickSearch}
                 onChange={(e) => setQuickSearch(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && desktopList.length > 0) {
-                    onSelectStation(desktopList[0]);
+                  const firstMatch = desktopList[0];
+                  if (e.key === 'Enter' && firstMatch) {
+                    onSelectStation(firstMatch);
                   }
                 }}
                 placeholder="Хайх (songinohairhan, zaisan...)"
