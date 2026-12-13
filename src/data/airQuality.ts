@@ -1218,7 +1218,7 @@ export async function fetchAndMergeOfficialLiveStations(
 
   const centerOmAqi = omPoints[0]?.aqi || 60;
   const officialObsTime = official[0]?.updatedAt
-    ? official[0].updatedAt.slice(0, 16).replace(/-/g, '.').replace('T', ' · ').replace(' ', ' · ')
+    ? official[0].updatedAt.slice(0, 16).replace(/-/g, '.').replace(/[T ]+/, ' · ')
     : `${getLocalDateKey().replace(/-/g, '.')} · ${formatTimeStamp()}`;
 
   const merged = baseStations.map((st) => {
