@@ -36,12 +36,14 @@ import {
   ColorThemeId,
   MEDICAL_CONDITIONS,
   MedicalConditionId,
+  STATION_COORDS,
   Station,
   TabId,
   buildDailyStations,
   evaluateForMedicalProfile,
   fetchAndMergeOfficialLiveStations,
   getLocalDateKey,
+  haversineKm,
 } from './data/airQuality';
 import {
   type AppNotificationItem,
@@ -92,6 +94,7 @@ export default function App() {
   const {
     user,
     authReady,
+    profileReadyUid,
     isSigningIn,
     signInWithGoogle,
     loadOrInitUserProfile,
@@ -152,6 +155,143 @@ export default function App() {
     if (predictedStation) return predictedStation;
     return stations.find((s) => s.id === selectedStationId) ?? stations[0];
   }, [stations, selectedStationId, predictedStation]);
+
+  const waqiStations = useMemo(() => citySummary?.stations ?? [], [citySummary]);
+  const [activeInsightUid, setActiveInsightUid] = useState<string | null>(null);
+  const [isGpsActive, setIsGpsActive] = useState(false);
+  const [gpsDistanceKm, setGpsDistanceKm] = useState<number | null>(null);
+  const [isLocatingGps, setIsLocatingGps] = useState(false);
+  const [gpsError, setGpsError] = useState<string | null>(null);
+
+  const resolveWaqiUidForStation = useCallback(
+    (station: Station): string | null => {
+      if (waqiStations.length === 0) return null;
+      if (
+        station.waqiUid !== undefined &&
+        waqiStations.some((w) => w.uid === station.waqiUid)
+      ) {
+        return String(station.waqiUid);
+      }
+      const coord =
+        station.lat !== undefined && station.lon !== undefined
+          ? { lat: station.lat, lon: station.lon }
+          : STATION_COORDS[station.id];
+      if (coord) {
+        const nearest = [...waqiStations].sort(
+          (a, b) =>
+            haversineKm(coord.lat, coord.lon, a.lat, a.lon) -
+            haversineKm(coord.lat, coord.lon, b.lat, b.lon)
+        )[0];
+        if (nearest) return String(nearest.uid);
+      }
+      return String(waqiStations[0].uid);
+    },
+    [waqiStations]
+  );
+
+  // Initialize active insight station UID once /api/air (cache/latest) stations hydrate
+  useEffect(() => {
+    if (waqiStations.length === 0) return;
+    setActiveInsightUid((prev) => {
+      if (prev && waqiStations.some((w) => String(w.uid) === prev)) {
+        return prev;
+      }
+      return resolveWaqiUidForStation(selectedStation);
+    });
+  }, [waqiStations, selectedStation, resolveWaqiUidForStation]);
+
+  // GPS nearest-station finder: coordinates stay purely in local memory and are never persisted
+  const handleLocateNearestStation = useCallback(() => {
+    if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
+      setGpsError('Таны хөтөч GPS байршил тодорхойлохыг дэмжихгүй байна.');
+      return;
+    }
+
+    setIsLocatingGps(true);
+    setGpsError(null);
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const userLat = position.coords.latitude;
+        const userLon = position.coords.longitude;
+
+        // Match nearest UI station on the map
+        const withUiDist = stations
+          .map((st) => {
+            const coord =
+              st.lat !== undefined && st.lon !== undefined
+                ? { lat: st.lat, lon: st.lon }
+                : STATION_COORDS[st.id];
+            if (!coord) return null;
+            return { st, distKm: haversineKm(userLat, userLon, coord.lat, coord.lon) };
+          })
+          .filter((item): item is { st: Station; distKm: number } => Boolean(item))
+          .sort((a, b) => a.distKm - b.distKm);
+
+        let matchedDistKm: number | null = null;
+        if (withUiDist.length > 0) {
+          setPredictedStation(null);
+          setSelectedStationId(withUiDist[0].st.id);
+          matchedDistKm = Number(withUiDist[0].distKm.toFixed(1));
+        }
+
+        // Match nearest live WAQI station from cache/latest for /api/insight?station=<uid>
+        if (waqiStations.length > 0) {
+          const withWaqiDist = waqiStations
+            .map((w) => ({ w, distKm: haversineKm(userLat, userLon, w.lat, w.lon) }))
+            .sort((a, b) => a.distKm - b.distKm);
+          if (withWaqiDist.length > 0) {
+            setActiveInsightUid(String(withWaqiDist[0].w.uid));
+            matchedDistKm = Number(withWaqiDist[0].distKm.toFixed(1));
+          }
+        }
+
+        setIsGpsActive(true);
+        setGpsDistanceKm(matchedDistKm);
+        setIsLocatingGps(false);
+      },
+      (geoErr) => {
+        if (geoErr.code === geoErr.PERMISSION_DENIED) {
+          setGpsError('Байршлын зөвшөөрөл татгалзлаа. Газрын зургаас станцаа сонгоно уу.');
+        } else if (geoErr.code === geoErr.TIMEOUT) {
+          setGpsError('Байршил тодорхойлох хугацаа дууслаа. Дахин оролдоно уу.');
+        } else {
+          setGpsError('GPS байршил тодорхойлж чадсангүй. Газрын зургаас станцаа сонгоно уу.');
+        }
+        setIsLocatingGps(false);
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 }
+    );
+  }, [stations, waqiStations]);
+
+  const handleSelectInsightUid = useCallback(
+    (uid: string) => {
+      setActiveInsightUid(uid);
+      setIsGpsActive(false);
+      setGpsDistanceKm(null);
+      setGpsError(null);
+
+      const targetWaqi = waqiStations.find((w) => String(w.uid) === uid);
+      if (targetWaqi) {
+        const nearestUi = stations
+          .map((st) => {
+            const coord =
+              st.lat !== undefined && st.lon !== undefined
+                ? { lat: st.lat, lon: st.lon }
+                : STATION_COORDS[st.id];
+            if (!coord) return null;
+            return { st, d: haversineKm(targetWaqi.lat, targetWaqi.lon, coord.lat, coord.lon) };
+          })
+          .filter((item): item is { st: Station; d: number } => Boolean(item))
+          .sort((a, b) => a.d - b.d)[0];
+        if (nearestUi) {
+          setPredictedStation(null);
+          setSelectedStationId(nearestUi.st.id);
+        }
+      }
+    },
+    [waqiStations, stations]
+  );
 
   const [isStationModalOpen, setIsStationModalOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
@@ -318,13 +458,23 @@ export default function App() {
   }, [authReady, user, loadOrInitUserProfile]);
 
   const handleSelectStation = (station: Station) => {
+    setIsGpsActive(false);
+    setGpsDistanceKm(null);
+    setGpsError(null);
+    const nextUid = resolveWaqiUidForStation(station);
+    if (nextUid) {
+      setActiveInsightUid(nextUid);
+    }
+
     if (station.isPredicted) {
       setPredictedStation(station);
     } else {
       setPredictedStation(null);
       setSelectedStationId(station.id);
-      if (user && station.id !== selectedStationId) {
-        void updateUserProfileFields(user.uid, { selectedStationId: station.id });
+      if (user && profileReadyUid === user.uid && station.id !== selectedStationId) {
+        updateUserProfileFields(user.uid, { selectedStationId: station.id }).catch((err) => {
+          console.warn('Selected station sync skipped:', err);
+        });
       }
     }
   };
@@ -339,8 +489,10 @@ export default function App() {
     } catch {
       // ignore
     }
-    if (user) {
-      void updateUserProfileFields(user.uid, { savedStationIds: next });
+    if (user && profileReadyUid === user.uid) {
+      updateUserProfileFields(user.uid, { savedStationIds: next }).catch((err) => {
+        console.warn('Saved stations sync skipped:', err);
+      });
     }
   };
 
@@ -548,8 +700,10 @@ export default function App() {
     } catch {
       // ignore
     }
-    if (user) {
-      void updateUserProfileFields(user.uid, { alertPrefs: next });
+    if (user && profileReadyUid === user.uid) {
+      updateUserProfileFields(user.uid, { alertPrefs: next }).catch((err) => {
+        console.warn('Alert prefs sync skipped:', err);
+      });
     }
     if (enabledNext) {
       if (notificationPermission === 'default') {
@@ -572,8 +726,10 @@ export default function App() {
 
   const handleSelectTheme = (nextTheme: ColorThemeId) => {
     setColorTheme(nextTheme);
-    if (user && nextTheme !== colorTheme) {
-      void updateUserProfileFields(user.uid, { colorTheme: nextTheme });
+    if (user && profileReadyUid === user.uid && nextTheme !== colorTheme) {
+      updateUserProfileFields(user.uid, { colorTheme: nextTheme }).catch((err) => {
+        console.warn('Theme sync skipped:', err);
+      });
     }
   };
 
@@ -647,8 +803,10 @@ export default function App() {
     } catch {
       // ignore storage access errors
     }
-    if (user) {
-      void updateUserProfileFields(user.uid, { medicalConditions: conditions });
+    if (user && profileReadyUid === user.uid) {
+      updateUserProfileFields(user.uid, { medicalConditions: conditions }).catch((err) => {
+        console.warn('Medical conditions sync skipped:', err);
+      });
     }
   };
 
@@ -805,6 +963,14 @@ export default function App() {
             dateKey={dateKey}
             readings24h={readings24h}
             citySummary={citySummary}
+            activeInsightUid={activeInsightUid}
+            waqiStations={waqiStations}
+            isGpsActive={isGpsActive}
+            gpsDistanceKm={gpsDistanceKm}
+            isLocatingGps={isLocatingGps}
+            gpsError={gpsError}
+            onLocateMe={handleLocateNearestStation}
+            onSelectInsightUid={handleSelectInsightUid}
             onRefreshDaily={handleRefreshDaily}
             onSelectStation={handleSelectStation}
             onNavigateTab={setActiveTab}
@@ -817,6 +983,14 @@ export default function App() {
             stations={stations}
             selectedStation={selectedStation}
             medicalConditions={medicalConditions}
+            activeInsightUid={activeInsightUid}
+            waqiStations={waqiStations}
+            isGpsActive={isGpsActive}
+            gpsDistanceKm={gpsDistanceKm}
+            isLocatingGps={isLocatingGps}
+            gpsError={gpsError}
+            onLocateMe={handleLocateNearestStation}
+            onSelectInsightUid={handleSelectInsightUid}
             onSelectStation={handleSelectStation}
             onNavigateTab={setActiveTab}
             onOpenSearch={openSearchOverlay}

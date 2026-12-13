@@ -155,6 +155,9 @@ export interface Station {
   sourceNote?: string;
   liveHourly?: HourlyPoint[];
   liveWeekly?: DailyForecast[];
+  waqiUid?: number;
+  lat?: number;
+  lon?: number;
 }
 
 export type AqiTierId =
@@ -850,7 +853,7 @@ export async function safeParseJson<T>(
 }
 
 // Geographic coordinates (lat, lon) for all UB 9 districts, crowded places & areas
-const STATION_COORDS: Record<string, { lat: number; lon: number }> = {
+export const STATION_COORDS: Record<string, { lat: number; lon: number }> = {
   sukhbaatar_duureg: { lat: 47.9212, lon: 106.9186 },
   bayanzurkh_duureg: { lat: 47.9167, lon: 106.97 },
   bayangol_duureg: { lat: 47.9125, lon: 106.873 },
@@ -876,7 +879,7 @@ const STATION_COORDS: Record<string, { lat: number; lon: number }> = {
   gachuurt: { lat: 47.935, lon: 107.185 },
 };
 
-function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
+export function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
   const R = 6371;
   const dLat = ((lat2 - lat1) * Math.PI) / 180;
   const dLon = ((lon2 - lon1) * Math.PI) / 180;
@@ -979,6 +982,7 @@ export interface AirApiStationSummary {
 }
 
 export interface CityAirSummary {
+  stations: AirApiStationSummary[];
   avgAqi: number;
   level: string;
   cleanest3: AirApiStationSummary[];
@@ -1089,9 +1093,12 @@ export async function fetchAndMergeOfficialLiveStations(
     }
   }
 
-  const officialFromAir: LiveApiResponse['officialStations'] = (airApiData?.stations ?? [])
+  const officialFromAir: Array<
+    NonNullable<LiveApiResponse['officialStations']>[number] & { uid: number }
+  > = (airApiData?.stations ?? [])
     .filter((s) => Number.isFinite(s.aqi) && Number.isFinite(s.lat) && Number.isFinite(s.lon))
     .map((s) => ({
+      uid: s.uid,
       name: s.name,
       aqi: s.aqi,
       lat: s.lat,
@@ -1102,6 +1109,7 @@ export async function fetchAndMergeOfficialLiveStations(
   const citySummary: CityAirSummary | null =
     airApiData && typeof airApiData.avgAqi === 'number' && Array.isArray(airApiData.stations)
       ? {
+          stations: airApiData.stations,
           avgAqi: airApiData.avgAqi,
           level: airApiData.level ?? getAqiTier(airApiData.avgAqi).shortLabel,
           cleanest3: airApiData.cleanest3 ?? [],
@@ -1201,6 +1209,18 @@ export async function fetchAndMergeOfficialLiveStations(
   const merged = baseStations.map((st) => {
     const coord = STATION_COORDS[st.id];
     let computedAqi = st.aqi;
+    let nearestWaqiUid: number | undefined;
+
+    if (coord && officialFromAir.length > 0) {
+      const closestOfficial = [...officialFromAir].sort(
+        (a, b) =>
+          haversineKm(coord.lat, coord.lon, a.lat, a.lon) -
+          haversineKm(coord.lat, coord.lon, b.lat, b.lon)
+      )[0];
+      if (closestOfficial && Number.isFinite(closestOfficial.uid)) {
+        nearestWaqiUid = closestOfficial.uid;
+      }
+    }
 
     if (coord) {
       // Combine official ground monitors (strong local weight) + Open-Meteo regional field
@@ -1321,6 +1341,9 @@ export async function fetchAndMergeOfficialLiveStations(
       sourceNote: effectiveSourceLabel,
       liveHourly: stHourly,
       liveWeekly: stWeekly,
+      waqiUid: nearestWaqiUid,
+      lat: coord?.lat,
+      lon: coord?.lon,
     };
   });
 
@@ -1577,6 +1600,28 @@ export function predictPollutionAtMapPoint(
 
   const slug = normalizeGalig(placeName).replace(/\s+/g, '_') || 'custom';
 
+  const geoWeights = ranked.map((r, i) => {
+    const c =
+      r.station.lat !== undefined && r.station.lon !== undefined
+        ? { lat: r.station.lat, lon: r.station.lon }
+        : STATION_COORDS[r.station.id];
+    return c ? { c, w: weights[i] } : null;
+  }).filter((item): item is { c: { lat: number; lon: number }; w: number } => Boolean(item));
+
+  const geoWeightSum = geoWeights.reduce((acc, g) => acc + g.w, 0);
+  const predictedLat =
+    geoWeightSum > 0
+      ? Number(
+          geoWeights.reduce((acc, g) => acc + g.c.lat * (g.w / geoWeightSum), 0).toFixed(4)
+        )
+      : undefined;
+  const predictedLon =
+    geoWeightSum > 0
+      ? Number(
+          geoWeights.reduce((acc, g) => acc + g.c.lon * (g.w / geoWeightSum), 0).toFixed(4)
+        )
+      : undefined;
+
   return {
     id: `predicted_${slug}_${Math.round(desktopPos.left)}_${Math.round(desktopPos.top)}`,
     name: placeName,
@@ -1604,6 +1649,9 @@ export function predictPollutionAtMapPoint(
     aliases: [],
     isPredicted: true,
     predictedSources,
+    waqiUid: ranked[0].station.waqiUid,
+    lat: predictedLat,
+    lon: predictedLon,
   };
 }
 

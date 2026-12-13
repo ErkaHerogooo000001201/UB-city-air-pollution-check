@@ -19,6 +19,7 @@ import {
 import mapDesktopImg from '../assets/images/ub-map-desktop.png';
 import mapMobileImg from '../assets/images/ub-map-mobile.png';
 import {
+  type AirApiStationSummary,
   MedicalConditionId,
   Station,
   TabId,
@@ -28,12 +29,21 @@ import {
   predictUnrecordedPlace,
   scoreStationMatch,
 } from '../data/airQuality';
+import { AiInsightCard } from './AiInsightCard';
 import { PlacesComparisonChart } from './AqiCharts';
 
 interface MapViewProps {
   stations: Station[];
   selectedStation: Station;
   medicalConditions: MedicalConditionId[];
+  activeInsightUid: string | null;
+  waqiStations: AirApiStationSummary[];
+  isGpsActive: boolean;
+  gpsDistanceKm: number | null;
+  isLocatingGps: boolean;
+  gpsError: string | null;
+  onLocateMe: () => void;
+  onSelectInsightUid: (uid: string) => void;
   onSelectStation: (station: Station) => void;
   onNavigateTab: (tab: TabId) => void;
   onOpenSearch: (initialQuery?: string) => void;
@@ -265,6 +275,14 @@ export function MapView({
   stations,
   selectedStation,
   medicalConditions,
+  activeInsightUid,
+  waqiStations,
+  isGpsActive,
+  gpsDistanceKm,
+  isLocatingGps,
+  gpsError,
+  onLocateMe,
+  onSelectInsightUid,
   onSelectStation,
   onNavigateTab,
   onOpenSearch,
@@ -689,6 +707,20 @@ export function MapView({
               </span>
             </div>
           </section>
+
+          {/* Per-Station AI Insight Card synced with tapped station on map */}
+          <AiInsightCard
+            stationUid={activeInsightUid}
+            selectedAreaName={selectedStation.name}
+            waqiStations={waqiStations}
+            isGpsActive={isGpsActive}
+            gpsDistanceKm={gpsDistanceKm}
+            isLocatingGps={isLocatingGps}
+            gpsError={gpsError}
+            onLocateMe={onLocateMe}
+            onSelectWaqiStation={onSelectInsightUid}
+            compact
+          />
 
           {/* Хамгийн цэвэр 3 станц Glassmorphic Sheet */}
           <section className="bg-surface-container-low/95 backdrop-blur-md border border-vivid-lime/45 neon-glow-lime rounded-2xl p-4">
@@ -1133,6 +1165,20 @@ export function MapView({
                 AI-аас энэ газрын талаар асуух
               </button>
             </section>
+
+            {/* Per-Station AI Insight Card synced with clicked station on map */}
+            <AiInsightCard
+              stationUid={activeInsightUid}
+              selectedAreaName={selectedStation.name}
+              waqiStations={waqiStations}
+              isGpsActive={isGpsActive}
+              gpsDistanceKm={gpsDistanceKm}
+              isLocatingGps={isLocatingGps}
+              gpsError={gpsError}
+              onLocateMe={onLocateMe}
+              onSelectWaqiStation={onSelectInsightUid}
+              compact
+            />
 
             {/* Directory of all 23 places */}
             <section className="bg-surface-container-low/95 border border-outline-variant/65 rounded-2xl p-4 flex flex-col gap-2">

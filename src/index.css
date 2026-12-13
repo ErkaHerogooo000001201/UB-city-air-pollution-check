@@ -62,6 +62,7 @@
   --color-deep-violet: var(--neon-violet);
   --color-deep-violet-text: var(--neon-violet-text);
   --color-hot-coral: var(--neon-coral);
+  --color-hot-coral-text: var(--neon-coral-text);
   --color-aqi-good: var(--aqi-good);
   --color-aqi-moderate: var(--aqi-moderate);
   --color-aqi-sensitive: var(--aqi-sensitive);
@@ -140,6 +141,7 @@
   --neon-violet: #7c4dff;
   --neon-violet-text: #5b2de0;
   --neon-coral: #ff1744;
+  --neon-coral-text: #c81042;
 
   --aqi-good: #00c853;
   --aqi-moderate: #d49600;
@@ -216,6 +218,7 @@
   --neon-violet: #7a00ff;
   --neon-violet-text: #d4bbff;
   --neon-coral: #ff3d5a;
+  --neon-coral-text: #ff5c77;
 
   --aqi-good: #00ff9d;
   --aqi-moderate: #faff00;

@@ -12,6 +12,10 @@ const CACHE_TTL_MS = 10 * 60 * 1000;
 const RULES_WRITE_MIN_INTERVAL_MS = 5 * 60 * 1000;
 const UB_BOUNDS = '47.80,106.70,48.00,107.10';
 
+/**
+ * @param {number} aqi
+ * @returns {string}
+ */
 export function getAqiLevel(aqi) {
   if (aqi <= 50) return 'Сайн';
   if (aqi <= 100) return 'Дунд зэрэг';
@@ -21,17 +25,27 @@ export function getAqiLevel(aqi) {
   return 'Аюултай';
 }
 
+/**
+ * @param {unknown} ts
+ * @returns {number}
+ */
 function toMillis(ts) {
-  if (!ts) return 0;
-  if (typeof ts.toMillis === 'function') return ts.toMillis();
-  if (typeof ts.seconds === 'number') return ts.seconds * 1000;
-  if (typeof ts === 'string') {
-    const parsed = Date.parse(ts);
-    return Number.isFinite(parsed) ? parsed : 0;
+  if (!ts || typeof ts !== 'object') {
+    if (typeof ts === 'string') {
+      const parsed = Date.parse(ts);
+      return Number.isFinite(parsed) ? parsed : 0;
+    }
+    return 0;
   }
+  const obj = /** @type {{ toMillis?: () => number; seconds?: number }} */ (ts);
+  if (typeof obj.toMillis === 'function') return obj.toMillis();
+  if (typeof obj.seconds === 'number') return obj.seconds * 1000;
   return 0;
 }
 
+/**
+ * @param {Array<{ uid: number; name: string; aqi: number; level: string; lat: number; lon: number; updatedAt: string }>} stations
+ */
 function summarizeStations(stations) {
   const sortedAsc = [...stations].sort((a, b) => a.aqi - b.aqi);
   const sortedDesc = [...stations].sort((a, b) => b.aqi - a.aqi);
@@ -41,6 +55,10 @@ function summarizeStations(stations) {
   };
 }
 
+/**
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ */
 export default async function handler(req, res) {
   if (req.method && req.method !== 'GET') {
     res.status(405).json({ error: 'Method not allowed' });
@@ -127,17 +145,20 @@ export default async function handler(req, res) {
       throw new Error('WAQI API буруу өгөгдөл буцаалаа.');
     }
 
+    /** @type {Array<{ uid: number; name: string; aqi: number; level: string; lat: number; lon: number; updatedAt: string }>} */
     const stations = waqiJson.data
-      .filter((item) => item && item.aqi !== '-' && item.aqi !== '' && item.aqi != null)
-      .map((item) => {
+      .filter((/** @type {any} */ item) => item && item.aqi !== '-' && item.aqi !== '' && item.aqi != null)
+      .map((/** @type {any} */ item) => {
         const aqiNum = Number(item.aqi);
         const lat = Number(item.lat);
         const lon = Number(item.lon);
+        const uidNum = Number(item.uid);
         if (!Number.isFinite(aqiNum) || aqiNum < 0 || aqiNum > 1000) return null;
         if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+        if (!Number.isFinite(uidNum) || uidNum <= 0) return null;
         const roundedAqi = Math.round(aqiNum);
         return {
-          uid: Number(item.uid ?? 0),
+          uid: Math.round(uidNum),
           name: String(item.station?.name || 'Улаанбаатар станц').slice(0, 120),
           aqi: roundedAqi,
           level: getAqiLevel(roundedAqi),
@@ -146,7 +167,7 @@ export default async function handler(req, res) {
           updatedAt: String(item.station?.time || ''),
         };
       })
-      .filter(Boolean)
+      .filter((/** @type {any} */ item) => item !== null)
       .slice(0, 80);
 
     if (stations.length === 0) {
@@ -175,7 +196,7 @@ export default async function handler(req, res) {
 
     const avgAqi = Math.max(
       0,
-      Math.min(1000, Math.round(stations.reduce((sum, s) => sum + s.aqi, 0) / stations.length))
+      Math.min(1000, Math.round(stations.reduce((/** @type {number} */ sum, s) => sum + s.aqi, 0) / stations.length))
     );
     const level = getAqiLevel(avgAqi);
     const { cleanest3, dirtiest3 } = summarizeStations(stations);

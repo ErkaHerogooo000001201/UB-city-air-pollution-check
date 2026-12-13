@@ -14,6 +14,7 @@ import {
 import type { AirReadingPoint } from '../contexts/FirebaseContext';
 import {
   AQI_SCALE_SEGMENTS,
+  type AirApiStationSummary,
   CityAirSummary,
   MedicalConditionId,
   Station,
@@ -25,6 +26,7 @@ import {
   predictUnrecordedPlace,
   scoreStationMatch,
 } from '../data/airQuality';
+import { AiInsightCard } from './AiInsightCard';
 import { HourlyAqiChart, ReadingsHistoryMiniChart } from './AqiCharts';
 
 interface TodayViewProps {
@@ -34,6 +36,14 @@ interface TodayViewProps {
   dateKey: string;
   readings24h?: AirReadingPoint[];
   citySummary?: CityAirSummary | null;
+  activeInsightUid: string | null;
+  waqiStations: AirApiStationSummary[];
+  isGpsActive: boolean;
+  gpsDistanceKm: number | null;
+  isLocatingGps: boolean;
+  gpsError: string | null;
+  onLocateMe: () => void;
+  onSelectInsightUid: (uid: string) => void;
   onRefreshDaily: () => void;
   onSelectStation: (station: Station) => void;
   onNavigateTab: (tab: TabId) => void;
@@ -57,6 +67,14 @@ export function TodayView({
   dateKey,
   readings24h = [],
   citySummary = null,
+  activeInsightUid,
+  waqiStations,
+  isGpsActive,
+  gpsDistanceKm,
+  isLocatingGps,
+  gpsError,
+  onLocateMe,
+  onSelectInsightUid,
   onRefreshDaily,
   onSelectStation,
   onNavigateTab,
@@ -306,6 +324,19 @@ export function TodayView({
               </div>
             </div>
           )}
+
+          {/* Per-Station AI Insight Card ("AI зөвлөгөө") with GPS nearest station */}
+          <AiInsightCard
+            stationUid={activeInsightUid}
+            selectedAreaName={selectedStation.name}
+            waqiStations={waqiStations}
+            isGpsActive={isGpsActive}
+            gpsDistanceKm={gpsDistanceKm}
+            isLocatingGps={isLocatingGps}
+            gpsError={gpsError}
+            onLocateMe={onLocateMe}
+            onSelectWaqiStation={onSelectInsightUid}
+          />
 
           {/* 3-Column Metrics */}
           <section className="grid grid-cols-3 gap-2.5">
@@ -680,6 +711,19 @@ export function TodayView({
                 </div>
               </div>
             </section>
+
+            {/* Per-Station AI Insight Card ("AI зөвлөгөө") */}
+            <AiInsightCard
+              stationUid={activeInsightUid}
+              selectedAreaName={selectedStation.name}
+              waqiStations={waqiStations}
+              isGpsActive={isGpsActive}
+              gpsDistanceKm={gpsDistanceKm}
+              isLocatingGps={isLocatingGps}
+              gpsError={gpsError}
+              onLocateMe={onLocateMe}
+              onSelectWaqiStation={onSelectInsightUid}
+            />
 
             {/* 24h Station Detail Chart + 24h City Average Readings History Mini Chart */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">

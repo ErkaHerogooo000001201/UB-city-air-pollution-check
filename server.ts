@@ -6,6 +6,7 @@ import express from 'express';
 import type { Request, Response } from 'express';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import airHandler from './api/air.js';
+import insightHandler from './api/insight.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -80,8 +81,12 @@ app.get('/api/ai/status', (_req: Request, res: Response) => {
   res.json({ configured: Boolean(getAiClient()) });
 });
 
-app.get('/api/air', (req: Request, res: Response) => {
+app.all('/api/air', (req: Request, res: Response) => {
   void airHandler(req, res);
+});
+
+app.all('/api/insight', (req: Request, res: Response) => {
+  void insightHandler(req, res);
 });
 
 app.get('/api/live-aqi', async (req: Request, res: Response) => {
@@ -380,7 +385,7 @@ app.post('/api/ai/advice', async (req: Request, res: Response) => {
 });
 
 // Always return JSON for unknown /api routes instead of falling through to index.html
-app.all('/api/{*splat}', (_req: Request, res: Response) => {
+app.use('/api', (_req: Request, res: Response) => {
   res.status(404).json({ error: 'API зам олдсонгүй.' });
 });
 
@@ -395,7 +400,7 @@ async function startServer() {
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
-    app.get('/{*splat}', (_req: Request, res: Response) => {
+    app.get('*', (_req: Request, res: Response) => {
       const indexFile = path.join(distPath, 'index.html');
       if (fs.existsSync(indexFile)) {
         res.sendFile(indexFile);

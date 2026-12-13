@@ -31,6 +31,13 @@ service cloud.firestore {
       return dateKey is string && dateKey.size() == 10 && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
     }
 
+    function isValidInsightId(id) {
+      return id is string
+        && id.size() >= 14
+        && id.size() <= 128
+        && id.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}-[0-9]{2}-[a-zA-Z0-9_\\-]+-(Сайн|Дунд|Мэдрэмтгий бүлэгт муу|Муу|Маш муу|Аюултай)$');
+    }
+
     function isOwner(userId) {
       return isVerifiedUser() && request.auth.uid == userId;
     }
@@ -181,14 +188,18 @@ service cloud.firestore {
     }
 
     function isValidInsight(data) {
-      return data.keys().hasAll(['text', 'level', 'createdAt'])
-        && data.keys().hasOnly(['text', 'level', 'createdAt'])
+      return data.keys().hasAll(['text', 'level', 'station', 'createdAt'])
+        && data.keys().hasOnly(['text', 'level', 'station', 'createdAt'])
         && data.text is string
         && data.text.size() >= 1
-        && data.text.size() <= 500
+        && data.text.size() <= 1200
         && data.level is string
         && data.level.size() >= 1
         && data.level.size() <= 60
+        && data.level in ['Сайн', 'Дунд', 'Мэдрэмтгий бүлэгт муу', 'Муу', 'Маш муу', 'Аюултай']
+        && data.station is string
+        && data.station.size() >= 1
+        && data.station.size() <= 140
         && data.createdAt is timestamp;
     }
 
@@ -309,11 +320,11 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // === Append-Only AI Air Quality Insights ===
+    // === Append-Only Per-Station AI Air Quality Insights (api/insight.js) ===
     match /insights/{insightId} {
-      allow get: if isValidId(insightId);
-      allow list: if true;
-      allow create: if isValidId(insightId)
+      allow get: if isValidInsightId(insightId);
+      allow list: if false;
+      allow create: if isValidInsightId(insightId)
         && isValidInsight(incoming())
         && incoming().createdAt == request.time;
       allow update, delete: if false;
