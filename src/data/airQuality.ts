@@ -114,6 +114,80 @@ export interface DailyForecast {
   low: number;
   wind: number;
   expectedAqi: number;
+  precipProb?: number | null;
+  source?: string;
+}
+
+export interface OfficialWeatherSource {
+  name: string;
+  org: string;
+  url: string;
+}
+
+export interface OfficialMetarStation {
+  icao: string;
+  name: string;
+  temp: number;
+  feelsLike: number;
+  dewPoint: number | null;
+  humidity: number | null;
+  windMs: number;
+  windDir: string;
+  pressureHpa: number | null;
+  visibilityKm: number | null;
+  condition: string;
+  reportTime: string;
+  rawMetar: string;
+}
+
+export interface OfficialForecastDay {
+  date: string;
+  high: number | null;
+  low: number | null;
+  condition: string;
+  nightCondition?: string;
+  windMs: number | null;
+  precipProbDay: number | null;
+  source: string;
+}
+
+export interface OfficialNamemStationForecast {
+  city: string;
+  days: Array<{
+    date: string;
+    tempDay: number | null;
+    tempNight: number | null;
+    phenoDay: string;
+    phenoNight: string;
+    windDay: number | null;
+    windNight: number | null;
+    precipProbDay: number | null;
+    precipProbNight: number | null;
+  }>;
+}
+
+export interface OfficialWeatherData {
+  city: string;
+  observedAt: string | null;
+  forecastIssuedAt: string | null;
+  sources: OfficialWeatherSource[];
+  current: {
+    stationCode: string;
+    stationName: string;
+    temp: number;
+    feelsLike: number;
+    dewPoint: number | null;
+    humidity: number | null;
+    windMs: number;
+    windDir: string;
+    pressureHpa: number | null;
+    visibilityKm: number | null;
+    condition: string;
+    rawMetar: string;
+  } | null;
+  metarStations: OfficialMetarStation[];
+  namemStations: OfficialNamemStationForecast[];
+  forecastDays: OfficialForecastDay[];
 }
 
 export interface StationPollutants {
@@ -974,6 +1048,7 @@ interface LiveApiResponse {
       wind_speed_10m_max?: number[];
     };
   } | null;
+  officialWeather?: OfficialWeatherData | null;
 }
 
 export interface AirApiStationSummary {
@@ -1008,9 +1083,46 @@ interface AirApiResponse {
   cached?: boolean;
 }
 
+function mapStationToNamemCity(stationId: string): string {
+  if (stationId === 'baganuur_duureg') return 'Багануур';
+  if (stationId === 'gachuurt') return 'Тэрэлж';
+  if (stationId === 'nisekh' || stationId === 'tavan_shar') return 'Буянт-Ухаа';
+  if (
+    stationId === 'khan_uul_duureg' ||
+    stationId === 'zaisan_hill' ||
+    stationId === 'misheel_expo' ||
+    stationId === 'hunnu_mall'
+  ) {
+    return 'Хан-Уул';
+  }
+  return 'Улаанбаатар';
+}
+
+function formatUbTimeFromIso(isoStr?: string | null): string | null {
+  if (!isoStr) return null;
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return null;
+  try {
+    const parts = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Ulaanbaatar',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(d);
+    const getPart = (type: Intl.DateTimeFormatPartTypes) =>
+      parts.find((p) => p.type === type)?.value ?? '';
+    return `${getPart('year')}.${getPart('month')}.${getPart('day')} · ${getPart('hour')}:${getPart('minute')}`;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Fetches live official AQI from /api/air (Firestore cache + WAQI server route) and Open-Meteo
- * meteorological + air-quality data, mapping readings spatially across all 23 locations.
+ * Fetches live official AQI from /api/air (Firestore cache + WAQI server route) and official
+ * Ulaanbaatar weather (NAMEM weather.gov.mn, WMO #229, METAR ZMUB/ZMCK + Open-Meteo).
  */
 export async function fetchAndMergeOfficialLiveStations(
   baseStations: Station[],
@@ -1019,6 +1131,7 @@ export async function fetchAndMergeOfficialLiveStations(
   stations: Station[];
   sourceLabel: string | null;
   citySummary: CityAirSummary | null;
+  officialWeather: OfficialWeatherData | null;
 }> {
   let payload: LiveApiResponse | null = null;
   let airApiData: AirApiResponse | null = null;
@@ -1093,10 +1206,17 @@ export async function fetchAndMergeOfficialLiveStations(
       }
     } catch {
       if (!airApiData?.stations?.length) {
-        return { stations: baseStations, sourceLabel: null, citySummary: null };
+        return {
+          stations: baseStations,
+          sourceLabel: null,
+          citySummary: null,
+          officialWeather: null,
+        };
       }
     }
   }
+
+  const officialWeather = payload?.officialWeather ?? null;
 
   const officialFromAir: Array<
     NonNullable<LiveApiResponse['officialStations']>[number] & { uid: number }
@@ -1127,33 +1247,67 @@ export async function fetchAndMergeOfficialLiveStations(
 
   const official = officialFromAir.length > 0 ? officialFromAir : (payload?.officialStations ?? []);
   const omPoints = (payload?.openMeteoAq ?? []).filter((p) => p.aqi > 0);
-  if (official.length === 0 && omPoints.length === 0 && !payload?.weather?.current) {
-    return { stations: baseStations, sourceLabel: null, citySummary };
+  if (
+    official.length === 0 &&
+    omPoints.length === 0 &&
+    !payload?.weather?.current &&
+    !officialWeather?.current
+  ) {
+    return { stations: baseStations, sourceLabel: null, citySummary, officialWeather };
   }
+
+  const hasNamem = Boolean(officialWeather && officialWeather.namemStations.length > 0);
+  const hasMetar = Boolean(officialWeather?.current);
+  const weatherTag = [
+    hasNamem ? 'ЦУОШГ' : null,
+    hasMetar ? officialWeather?.current?.stationCode : null,
+    'Open-Meteo',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
   const effectiveSourceLabel =
     officialFromAir.length > 0
-      ? `WAQI (/api/air${airApiData?.cached ? ' · Кэш' : ''}) & Open-Meteo`
+      ? `WAQI (/api/air${airApiData?.cached ? ' · Кэш' : ''}) & ${weatherTag}`
       : (payload?.sourceLabel ?? 'Open-Meteo бодит цагийн мэдээлэл');
 
+  const metarCurrent = officialWeather?.current ?? null;
   const wCurrent = payload?.weather?.current;
-  const liveTemp = isFiniteNum(wCurrent?.temperature_2m)
+
+  const liveTemp = isFiniteNum(metarCurrent?.temp)
+    ? Math.round(metarCurrent.temp)
+    : isFiniteNum(wCurrent?.temperature_2m)
     ? Math.round(wCurrent.temperature_2m)
     : undefined;
-  const liveFeelsLike = isFiniteNum(wCurrent?.apparent_temperature)
+  const liveFeelsLike = isFiniteNum(metarCurrent?.feelsLike)
+    ? Math.round(metarCurrent.feelsLike)
+    : isFiniteNum(wCurrent?.apparent_temperature)
     ? Math.round(wCurrent.apparent_temperature)
     : undefined;
-  const liveHumidity = isFiniteNum(wCurrent?.relative_humidity_2m)
+  const liveHumidity = isFiniteNum(metarCurrent?.humidity)
+    ? Math.round(metarCurrent.humidity)
+    : isFiniteNum(wCurrent?.relative_humidity_2m)
     ? Math.round(wCurrent.relative_humidity_2m)
     : undefined;
-  const livePressure = isFiniteNum(wCurrent?.surface_pressure)
+  const livePressure = isFiniteNum(metarCurrent?.pressureHpa)
+    ? Math.round(metarCurrent.pressureHpa)
+    : isFiniteNum(wCurrent?.surface_pressure)
     ? Math.round(wCurrent.surface_pressure)
     : undefined;
-  const liveWindMs = isFiniteNum(wCurrent?.wind_speed_10m)
+  const liveWindMs = isFiniteNum(metarCurrent?.windMs)
+    ? Math.max(0, Math.round(metarCurrent.windMs))
+    : isFiniteNum(wCurrent?.wind_speed_10m)
     ? Math.max(1, Math.round(wCurrent.wind_speed_10m / 3.6))
     : undefined;
-  const liveWindDir = windDegToMongolian(wCurrent?.wind_direction_10m);
-  const liveCondition = wmoCodeToMongolian(wCurrent?.weather_code);
+  const liveWindDir = metarCurrent?.windDir
+    ? metarCurrent.windDir
+    : windDegToMongolian(wCurrent?.wind_direction_10m);
+  const liveCondition = metarCurrent?.condition
+    ? metarCurrent.condition
+    : wmoCodeToMongolian(wCurrent?.weather_code);
+  const liveVisibilityKm = isFiniteNum(metarCurrent?.visibilityKm)
+    ? metarCurrent.visibilityKm
+    : undefined;
 
   // Build live 24h hourly template (every 2 hours)
   let baseHourlyTemplate: HourlyPoint[] | undefined;
@@ -1185,8 +1339,9 @@ export async function fetchAndMergeOfficialLiveStations(
     }
   }
 
-  // Build live 7-day forecast template
+  // Build live 7-day forecast template (Open-Meteo base with ISO date keys for official NAMEM override)
   const dayNames = ['Ням', 'Даваа', 'Мягмар', 'Лхагва', 'Пүрэв', 'Баасан', 'Бямба'];
+  let baseWeeklyDates: string[] = [];
   let baseWeeklyTemplate: DailyForecast[] | undefined;
   if (payload?.weather?.daily?.time && payload.weather.daily.temperature_2m_max) {
     const dTimes = payload.weather.daily.time;
@@ -1195,7 +1350,8 @@ export async function fetchAndMergeOfficialLiveStations(
     const winds = payload.weather.daily.wind_speed_10m_max ?? [];
     const codes = payload.weather.daily.weather_code ?? [];
 
-    baseWeeklyTemplate = dTimes.slice(0, 7).map((isoDate, idx) => {
+    baseWeeklyDates = dTimes.slice(0, 7);
+    baseWeeklyTemplate = baseWeeklyDates.map((isoDate, idx) => {
       const dt = new Date(`${isoDate}T12:00:00`);
       const dayName = dayNames[dt.getDay()] ?? 'Өдөр';
       const label = idx === 0 ? 'Өнөөдөр' : idx === 1 ? 'Маргааш' : dayName;
@@ -1212,14 +1368,36 @@ export async function fetchAndMergeOfficialLiveStations(
         low,
         wind: wMs,
         expectedAqi: 50,
+        source: 'Open-Meteo',
+      };
+    });
+  } else if (officialWeather && officialWeather.forecastDays.length > 0) {
+    baseWeeklyDates = officialWeather.forecastDays.slice(0, 7).map((d) => d.date);
+    baseWeeklyTemplate = officialWeather.forecastDays.slice(0, 7).map((d, idx) => {
+      const dt = new Date(`${d.date}T12:00:00`);
+      const dayName = dayNames[dt.getDay()] ?? d.date;
+      const label = idx === 0 ? 'Өнөөдөр' : idx === 1 ? 'Маргааш' : dayName;
+      const high = isFiniteNum(d.high) ? Math.round(d.high) : (liveTemp ?? -15);
+      const low = isFiniteNum(d.low) ? Math.round(d.low) : high - 8;
+      return {
+        day: label,
+        condition: d.condition || 'Цэлмэг',
+        high,
+        low,
+        wind: isFiniteNum(d.windMs) ? Math.max(1, Math.round(d.windMs)) : (liveWindMs ?? 3),
+        expectedAqi: 50,
+        precipProb: d.precipProbDay,
+        source: d.source,
       };
     });
   }
 
   const centerOmAqi = omPoints[0]?.aqi || 60;
-  const officialObsTime = official[0]?.updatedAt
-    ? official[0].updatedAt.slice(0, 16).replace(/-/g, '.').replace(/[T ]+/, ' · ')
-    : `${getLocalDateKey().replace(/-/g, '.')} · ${formatTimeStamp()}`;
+  const officialObsTime =
+    formatUbTimeFromIso(officialWeather?.observedAt) ??
+    (official[0]?.updatedAt
+      ? official[0].updatedAt.slice(0, 16).replace(/-/g, '.').replace(/[T ]+/, ' · ')
+      : `${getLocalDateKey().replace(/-/g, '.')} · ${formatTimeStamp()}`);
 
   const merged = baseStations.map((st) => {
     const coord = STATION_COORDS[st.id];
@@ -1337,13 +1515,68 @@ export async function fetchAndMergeOfficialLiveStations(
       temp: liveTemp !== undefined ? pt.temp + (st.temp - (-14)) : pt.temp,
     }));
 
-    const stWeekly = baseWeeklyTemplate?.map((d, idx) => ({
-      ...d,
-      expectedAqi:
-        idx === 0
-          ? finalAqi
-          : Math.max(12, Math.round(finalAqi * (d.wind >= 4 ? 0.72 : d.wind <= 1 ? 1.15 : 0.92))),
-    }));
+    // Match official NAMEM forecast for this station's zone (e.g. Багануур, Хан-Уул, Буянт-Ухаа, Тэрэлж, Улаанбаатар)
+    const targetNamemCity = mapStationToNamemCity(st.id);
+    const matchedNamemStation = officialWeather?.namemStations.find(
+      (ns) => ns.city === targetNamemCity
+    );
+
+    const stWeekly = baseWeeklyTemplate?.map((d, idx) => {
+      const isoDate = baseWeeklyDates[idx];
+      const namemDay = isoDate
+        ? matchedNamemStation?.days.find((nd) => nd.date === isoDate)
+        : undefined;
+      const fallbackOfficialDay = isoDate
+        ? officialWeather?.forecastDays.find((fd) => fd.date === isoDate)
+        : undefined;
+
+      const resolvedHigh = isFiniteNum(namemDay?.tempDay)
+        ? Math.round(namemDay.tempDay)
+        : isFiniteNum(fallbackOfficialDay?.high)
+        ? Math.round(fallbackOfficialDay.high)
+        : d.high;
+      const resolvedLow = isFiniteNum(namemDay?.tempNight)
+        ? Math.round(namemDay.tempNight)
+        : isFiniteNum(fallbackOfficialDay?.low)
+        ? Math.round(fallbackOfficialDay.low)
+        : d.low;
+      const resolvedCondition =
+        namemDay?.phenoDay || namemDay?.phenoNight || fallbackOfficialDay?.condition || d.condition;
+      const resolvedWind = isFiniteNum(namemDay?.windDay)
+        ? Math.max(1, Math.round(namemDay.windDay))
+        : isFiniteNum(fallbackOfficialDay?.windMs)
+        ? Math.max(1, Math.round(fallbackOfficialDay.windMs))
+        : d.wind;
+      const resolvedPrecipProb =
+        namemDay?.precipProbDay ?? fallbackOfficialDay?.precipProbDay ?? d.precipProb ?? null;
+      const resolvedSource = namemDay
+        ? `ЦУОШГ (${matchedNamemStation?.city ?? 'Улаанбаатар'})`
+        : fallbackOfficialDay
+        ? fallbackOfficialDay.source
+        : d.source;
+
+      return {
+        ...d,
+        high: resolvedHigh,
+        low: resolvedLow,
+        condition: resolvedCondition,
+        wind: resolvedWind,
+        precipProb: resolvedPrecipProb,
+        source: resolvedSource,
+        expectedAqi:
+          idx === 0
+            ? finalAqi
+            : Math.max(
+                12,
+                Math.round(finalAqi * (resolvedWind >= 4 ? 0.72 : resolvedWind <= 1 ? 1.15 : 0.92))
+              ),
+      };
+    });
+
+    const computedVisKm =
+      liveVisibilityKm !== undefined
+        ? liveVisibilityKm
+        : Number(Math.max(1.5, Math.min(18, 280 / Math.max(15, finalAqi))).toFixed(1));
 
     return {
       ...st,
@@ -1358,7 +1591,7 @@ export async function fetchAndMergeOfficialLiveStations(
       wind: liveWindMs ?? st.wind,
       windDir: liveWindMs !== undefined ? liveWindDir : st.windDir,
       weatherCondition: liveTemp !== undefined ? liveCondition : st.weatherCondition,
-      visibilityKm: Number(Math.max(1.5, Math.min(18, 280 / Math.max(15, finalAqi))).toFixed(1)),
+      visibilityKm: computedVisKm,
       updatedAt: officialObsTime,
       sourceNote: effectiveSourceLabel,
       liveHourly: stHourly,
@@ -1373,6 +1606,7 @@ export async function fetchAndMergeOfficialLiveStations(
     stations: merged,
     sourceLabel: effectiveSourceLabel,
     citySummary,
+    officialWeather,
   };
 }
 

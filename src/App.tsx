@@ -37,6 +37,7 @@ import {
   ColorThemeId,
   MEDICAL_CONDITIONS,
   MedicalConditionId,
+  OfficialWeatherData,
   STATION_COORDS,
   Station,
   TabId,
@@ -128,10 +129,11 @@ export default function App() {
 
   const [liveStations, setLiveStations] = useState<Station[] | null>(null);
   const [citySummary, setCitySummary] = useState<CityAirSummary | null>(null);
+  const [officialWeather, setOfficialWeather] = useState<OfficialWeatherData | null>(null);
   const [readings24h, setReadings24h] = useState<AirReadingPoint[]>([]);
   const stations = liveStations ?? fallbackStations;
 
-  // Hydrate /api/air (Firestore cache + WAQI) + Open-Meteo Weather & 24h Firestore readings history
+  // Hydrate /api/air (Firestore cache + WAQI) + Official UB Weather & 24h Firestore readings history
   useEffect(() => {
     let cancelled = false;
     fetchAndMergeOfficialLiveStations(fallbackStations, refreshNonce > 0)
@@ -142,6 +144,9 @@ export default function App() {
         }
         if (res.citySummary) {
           setCitySummary(res.citySummary);
+        }
+        if (res.officialWeather !== undefined) {
+          setOfficialWeather(res.officialWeather);
         }
       })
       .finally(() => {
@@ -431,11 +436,12 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (!authReady) return;
+    if (!authReady || isAdminRoute) return;
     if (!user) {
       hydratedUidRef.current = null;
       return;
     }
+    if (!user.emailVerified) return;
     if (hydratedUidRef.current === user.uid) return;
     hydratedUidRef.current = user.uid;
 
@@ -471,7 +477,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, user, loadOrInitUserProfile]);
+  }, [authReady, isAdminRoute, user, loadOrInitUserProfile]);
 
   const handleSelectStation = (station: Station) => {
     setIsGpsActive(false);
@@ -1028,7 +1034,11 @@ export default function App() {
           />
         )}
         {activeTab === 'weather' && (
-          <WeatherView stations={stations} selectedStation={selectedStation} />
+          <WeatherView
+            stations={stations}
+            selectedStation={selectedStation}
+            officialWeather={officialWeather}
+          />
         )}
         <div className={activeTab === 'advice' ? 'flex-1 flex flex-col' : 'hidden'}>
           <AdviceView

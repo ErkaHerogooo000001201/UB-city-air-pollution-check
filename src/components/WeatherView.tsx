@@ -2,17 +2,21 @@ import { useId, useMemo, useState } from 'react';
 import {
   Activity,
   BarChart3,
+  Building2,
   CloudSnow,
   Compass,
   Droplets,
+  ExternalLink,
   Eye,
   Gauge,
+  Radio,
   Sun,
   TrendingDown,
   TrendingUp,
   Wind,
 } from 'lucide-react';
 import {
+  OfficialWeatherData,
   Station,
   StatsRange,
   getAqiTier,
@@ -24,9 +28,32 @@ import {
 interface WeatherViewProps {
   stations: Station[];
   selectedStation: Station;
+  officialWeather?: OfficialWeatherData | null;
 }
 
-export function WeatherView({ stations, selectedStation }: WeatherViewProps) {
+function formatUbShortTime(isoStr?: string | null): string {
+  if (!isoStr) return 'Саяхан';
+  const d = new Date(isoStr);
+  if (Number.isNaN(d.getTime())) return isoStr;
+  try {
+    return new Intl.DateTimeFormat('mn-MN', {
+      timeZone: 'Asia/Ulaanbaatar',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(d);
+  } catch {
+    return isoStr.slice(11, 16) || isoStr;
+  }
+}
+
+export function WeatherView({
+  stations,
+  selectedStation,
+  officialWeather = null,
+}: WeatherViewProps) {
   const statsUid = useId().replace(/:/g, '');
   const statsLineGradId = `${statsUid}-line`;
   const statsAreaGradId = `${statsUid}-area`;
@@ -35,6 +62,18 @@ export function WeatherView({ stations, selectedStation }: WeatherViewProps) {
 
   const [selectedHourIdx, setSelectedHourIdx] = useState<number>(Math.min(7, hourly.length - 1));
   const [statsRange, setStatsRange] = useState<StatsRange>('7d');
+  const [selectedNamemCity, setSelectedNamemCity] = useState<string>('Улаанбаатар');
+
+  const namemStations = officialWeather?.namemStations ?? [];
+  const activeNamemStation = useMemo(() => {
+    if (namemStations.length === 0) return null;
+    return (
+      namemStations.find((s) => s.city === selectedNamemCity) ??
+      namemStations.find((s) => s.city === 'Улаанбаатар') ??
+      namemStations[0] ??
+      null
+    );
+  }, [namemStations, selectedNamemCity]);
 
   const statsBundle = useMemo(
     () => getHistoryStatsSeries(selectedStation, statsRange),
@@ -298,6 +337,164 @@ export function WeatherView({ stations, selectedStation }: WeatherViewProps) {
         </div>
       </section>
 
+      {/* Албан ёсны цаг агаарын мэдээ (ЦУОШГ weather.gov.mn · WMO #229 · METAR ZMUB/ZMCK) */}
+      {officialWeather && (
+        <section className="bg-surface-container-low/95 border border-electric-cyan/40 rounded-2xl p-5 flex flex-col gap-4">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-3 border-b border-outline-variant/45">
+            <div>
+              <h2 className="text-base md:text-lg font-bold text-on-surface flex items-center gap-2">
+                <Building2 className="w-4 h-4 text-electric-cyan-text shrink-0" aria-hidden="true" />
+                Улаанбаатарын албан ёсны цаг агаарын эх сурвалжууд
+              </h2>
+              <p className="text-xs text-on-surface-variant mt-0.5">
+                Монгол Улсын ЦУОШГ (weather.gov.mn), Дэлхийн цаг уурын байгууллага (WMO) ба нисэхийн метео ажиглалт
+              </p>
+            </div>
+            {officialWeather.sources.length > 0 && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                {officialWeather.sources.map((src) => (
+                  <a
+                    key={src.name}
+                    href={src.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-electric-cyan-text hover:underline"
+                  >
+                    <span>{src.name}</span>
+                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Live METAR Synoptic Stations (ZMUB & ZMCK) */}
+          {officialWeather.metarStations.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {officialWeather.metarStations.map((metar) => (
+                <div
+                  key={metar.icao}
+                  className="rounded-xl bg-surface-container border border-outline-variant/60 p-4 flex flex-col gap-2.5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-electric-cyan-text flex items-center gap-1.5">
+                        <Radio className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{metar.name}</span>
+                      </p>
+                      <p className="text-xs text-on-surface-variant mt-0.5 tabular-nums">
+                        Ажиглалт: {formatUbShortTime(metar.reportTime)} (УБ цаг) · {metar.condition}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <span className="text-2xl font-bold text-on-surface tabular-nums">
+                        {metar.temp}°C
+                      </span>
+                      <p className="text-[11px] text-on-surface-variant tabular-nums">
+                        Мэдрэгдэх {metar.feelsLike}°C
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-2 pt-2 border-t border-outline-variant/40 text-xs tabular-nums">
+                    <div>
+                      <span className="text-[11px] text-on-surface-variant block">Салхи</span>
+                      <span className="font-bold text-on-surface">
+                        {metar.windMs} м/с · {metar.windDir}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-on-surface-variant block">Даралт</span>
+                      <span className="font-bold text-on-surface">
+                        {metar.pressureHpa !== null ? `${metar.pressureHpa} гПа` : '—'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-on-surface-variant block">Үзэгдэлт</span>
+                      <span className="font-bold text-on-surface">
+                        {metar.visibilityKm !== null ? `${metar.visibilityKm} км` : '—'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[11px] text-on-surface-variant block">Шүүдэр цэг</span>
+                      <span className="font-bold text-on-surface">
+                        {metar.dewPoint !== null ? `${metar.dewPoint}°C` : '—'}
+                        {metar.humidity !== null ? ` (${metar.humidity}%)` : ''}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Official NAMEM (weather.gov.mn) Capital Zone Selector + 5-day Official Table */}
+          {activeNamemStation && (
+            <div className="flex flex-col gap-3 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-on-surface">
+                  ЦУОШГ · Нийслэлийн бүсийн 5 хоногийн албан ёсны мэдээ
+                </span>
+                <div className="flex flex-wrap items-center gap-1">
+                  {namemStations.map((ns) => {
+                    const isSelectedCity = ns.city === activeNamemStation.city;
+                    return (
+                      <button
+                        key={ns.city}
+                        type="button"
+                        onClick={() => setSelectedNamemCity(ns.city)}
+                        className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors cursor-pointer border ${
+                          isSelectedCity
+                            ? 'bg-electric-cyan text-[#0f172a] border-electric-cyan'
+                            : 'bg-surface-container text-on-surface-variant border-outline-variant/55 hover:text-on-surface'
+                        }`}
+                      >
+                        {ns.city}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+                {activeNamemStation.days.slice(0, 5).map((d) => (
+                  <div
+                    key={`${activeNamemStation.city}-${d.date}`}
+                    className="rounded-xl bg-surface-container border border-outline-variant/55 p-3 flex flex-col justify-between gap-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-1 text-xs">
+                      <span className="font-bold text-on-surface tabular-nums">
+                        {d.date.slice(5).replace('-', '.')}
+                      </span>
+                      {d.precipProbDay !== null && d.precipProbDay > 0 && (
+                        <span className="text-[11px] font-semibold text-electric-cyan-text tabular-nums">
+                          {d.precipProbDay}% хур
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs font-medium text-on-surface-variant truncate">
+                      {d.phenoDay || d.phenoNight || 'Цэлмэг'}
+                    </p>
+                    <div className="flex items-baseline justify-between gap-1 pt-1 border-t border-outline-variant/35 tabular-nums">
+                      <span className="text-sm font-bold text-on-surface">
+                        {d.tempDay !== null ? `${d.tempDay}°` : '—'}
+                        <span className="text-xs font-normal text-on-surface-variant">
+                          {' '}
+                          / {d.tempNight !== null ? `${d.tempNight}°` : '—'}
+                        </span>
+                      </span>
+                      <span className="text-[11px] text-on-surface-variant">
+                        {d.windDay ?? d.windNight ?? '—'} м/с
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       {/* Цагийн урьдчилсан мэдээ (Interactive Hourly Neon Cards Strip) */}
       <section className="bg-surface-container-low/95 border border-outline-variant/65 rounded-2xl p-5 flex flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-outline-variant/45">
@@ -358,9 +555,16 @@ export function WeatherView({ stations, selectedStation }: WeatherViewProps) {
 
       {/* 7 хоногийн урьдчилсан мэдээ (Gradient Range Bars) */}
       <section className="bg-surface-container-low/95 border border-outline-variant/65 rounded-2xl p-5">
-        <h2 className="text-base md:text-lg font-bold text-on-surface pb-3 border-b border-outline-variant/45">
-          7 хоногийн урьдчилсан мэдээ
-        </h2>
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-outline-variant/45">
+          <h2 className="text-base md:text-lg font-bold text-on-surface">
+            7 хоногийн урьдчилсан мэдээ
+          </h2>
+          {officialWeather && (
+            <span className="text-xs text-on-surface-variant">
+              1–5 дахь өдөр: ЦУОШГ · 6–7 дахь өдөр: Open-Meteo
+            </span>
+          )}
+        </div>
         <div className="divide-y divide-outline-variant/40">
           {weekly.map((day) => {
             const tier = getAqiTier(day.expectedAqi);
@@ -375,9 +579,19 @@ export function WeatherView({ stations, selectedStation }: WeatherViewProps) {
                 <span className="col-span-3 md:col-span-2 font-bold text-on-surface">
                   {day.day}
                 </span>
-                <span className="col-span-4 md:col-span-3 text-xs md:text-sm text-on-surface-variant truncate">
-                  {day.condition}
-                </span>
+                <div className="col-span-4 md:col-span-3 min-w-0">
+                  <span className="block text-xs md:text-sm text-on-surface-variant truncate">
+                    {day.condition}
+                  </span>
+                  {(day.source || (day.precipProb !== null && day.precipProb !== undefined && day.precipProb > 0)) && (
+                    <span className="block text-[11px] text-on-surface-variant/80 truncate tabular-nums">
+                      {day.source ?? ''}
+                      {day.precipProb !== null && day.precipProb !== undefined && day.precipProb > 0
+                        ? ` · Хур ${day.precipProb}%`
+                        : ''}
+                    </span>
+                  )}
+                </div>
                 <div className="hidden md:flex col-span-3 items-center gap-2">
                   <span className="text-[11px] text-on-surface-variant tabular-nums w-7">
                     {minRange}
