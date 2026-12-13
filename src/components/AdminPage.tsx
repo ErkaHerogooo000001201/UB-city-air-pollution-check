@@ -1,0 +1,1148 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import {
+  Activity,
+  ArrowLeft,
+  CheckCircle2,
+  Database,
+  Edit3,
+  ExternalLink,
+  Eye,
+  EyeOff,
+  Image as ImageIcon,
+  Layers,
+  Loader2,
+  Lock,
+  LogOut,
+  MousePointerClick,
+  Plus,
+  RefreshCw,
+  Search,
+  Sparkles,
+  TrendingUp,
+  X,
+} from 'lucide-react';
+import {
+  AQI_LEVEL_OPTIONS,
+  isHttpUrl,
+  useFirebase,
+  type AdDraftPayload,
+  type AdItem,
+  type AdminDashboardSnapshot,
+  type InsightLevelName,
+} from '../contexts/FirebaseContext';
+import { getAqiTier } from '../data/airQuality';
+
+interface AdminPageProps {
+  onExitAdmin: () => void;
+}
+
+type AdStatusFilter = 'all' | 'active' | 'inactive';
+
+function formatUbDateTime(ms: number | null): string {
+  if (!ms || ms <= 0) return 'Мэдээлэлгүй';
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ulaanbaatar',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).formatToParts(new Date(ms));
+    const map: Record<string, string> = {};
+    for (const p of parts) {
+      map[p.type] = p.value;
+    }
+    const hh = map.hour === '24' ? '00' : map.hour;
+    return `${map.year}.${map.month}.${map.day} ${hh}:${map.minute}:${map.second}`;
+  } catch {
+    return new Date(ms).toLocaleString();
+  }
+}
+
+function formatRelativeAgo(ms: number | null): string {
+  if (!ms || ms <= 0) return '';
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 60) return `${diffSec} сек өмнө`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} мин өмнө`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr} цаг өмнө`;
+  const diffDays = Math.floor(diffHr / 24);
+  return `${diffDays} өдрийн өмнө`;
+}
+
+function mapFirebaseAuthError(error: unknown): string {
+  const raw = error instanceof Error ? error.message : String(error ?? '');
+  if (
+    raw.includes('auth/invalid-credential') ||
+    raw.includes('auth/wrong-password') ||
+    raw.includes('auth/user-not-found')
+  ) {
+    return 'Имэйл эсвэл нууц үг буруу байна.';
+  }
+  if (raw.includes('auth/invalid-email')) {
+    return 'Имэйл хаягийн хэлбэр буруу байна.';
+  }
+  if (raw.includes('auth/too-many-requests')) {
+    return 'Хэт олон удаа буруу оролдлого хийсэн тул түр хүлээгээд дахин оролдоно уу.';
+  }
+  if (raw.includes('auth/operation-not-allowed')) {
+    return 'Firebase Console дээр Email/Password нэвтрэлтийг идэвхжүүлээгүй байна.';
+  }
+  if (raw.includes('auth/user-disabled')) {
+    return 'Энэ бүртгэл түр хаагдсан байна.';
+  }
+  return 'Нэвтэрч чадсангүй. Имэйл, нууц үгээ шалгаад дахин оролдоно уу.';
+}
+
+const EMPTY_AD_FORM: AdDraftPayload = {
+  partner: '',
+  title: '',
+  imageUrl: '',
+  link: '',
+  levels: [],
+  active: true,
+};
+
+export function AdminPage({ onExitAdmin }: AdminPageProps) {
+  const {
+    user,
+    authReady,
+    isSigningIn,
+    signInWithEmail,
+    signOutUser,
+    checkIsAdmin,
+    loadAdminDashboardSnapshot,
+    loadAllAdsAdmin,
+    createAdAdmin,
+    updateAdAdmin,
+    setAdActiveAdmin,
+  } = useFirebase();
+
+  // Admin verification state
+  const [adminStatus, setAdminStatus] = useState<'checking' | 'authorized' | 'unauthorized'>(
+    'checking'
+  );
+
+  // Email + Password login form state
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loginError, setLoginError] = useState<string | null>(null);
+
+  // Dashboard & Ads data state
+  const [snapshot, setSnapshot] = useState<AdminDashboardSnapshot | null>(null);
+  const [ads, setAds] = useState<AdItem[]>([]);
+  const [isLoadingData, setIsLoadingData] = useState(false);
+  const [dataError, setDataError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<AdStatusFilter>('all');
+  const [searchTerm, setSearchTerm] = useState('');
+  const [togglingId, setTogglingId] = useState<string | null>(null);
+
+  // Ad create/edit modal state
+  const [isFormOpen, setIsFormOpen] = useState(false);
+  const [editingAd, setEditingAd] = useState<AdItem | null>(null);
+  const [formState, setFormState] = useState<AdDraftPayload>(EMPTY_AD_FORM);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [isSavingForm, setIsSavingForm] = useState(false);
+  const [previewImgError, setPreviewImgError] = useState(false);
+
+  // Verify admin authorization whenever auth user changes
+  useEffect(() => {
+    if (!authReady) return;
+    if (!user) {
+      setAdminStatus('unauthorized');
+      return;
+    }
+    let cancelled = false;
+    setAdminStatus('checking');
+    checkIsAdmin(user)
+      .then((allowed) => {
+        if (!cancelled) {
+          setAdminStatus(allowed ? 'authorized' : 'unauthorized');
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setAdminStatus('unauthorized');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authReady, user, checkIsAdmin]);
+
+  const refreshAdminData = useCallback(async () => {
+    if (!user || adminStatus !== 'authorized') return;
+    setIsLoadingData(true);
+    setDataError(null);
+    try {
+      const [dash, adList] = await Promise.all([
+        loadAdminDashboardSnapshot(),
+        loadAllAdsAdmin(),
+      ]);
+      setSnapshot(dash);
+      setAds(adList);
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message.includes('Missing or insufficient permissions')
+          ? 'Firestore админ эрх хүрэхгүй байна. Дүрэм (firestore.rules) болон UID-аа шалгана уу.'
+          : 'Админ өгөгдөл татахад алдаа гарлаа.';
+      setDataError(msg);
+    } finally {
+      setIsLoadingData(false);
+    }
+  }, [user, adminStatus, loadAdminDashboardSnapshot, loadAllAdsAdmin]);
+
+  useEffect(() => {
+    if (adminStatus === 'authorized') {
+      void refreshAdminData();
+    }
+  }, [adminStatus, refreshAdminData]);
+
+  const handleLoginSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    setLoginError(null);
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
+      setLoginError('Имэйл болон нууц үгээ бүрэн оруулна уу.');
+      return;
+    }
+    try {
+      await signInWithEmail(trimmedEmail, password);
+      setPassword('');
+    } catch (err) {
+      setLoginError(mapFirebaseAuthError(err));
+    }
+  };
+
+  // Sort strictly by CTR (clicks / views %) descending, tie-break by clicks then views
+  const sortedFilteredAds = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+    return [...ads]
+      .filter((ad) => {
+        if (statusFilter === 'active' && !ad.active) return false;
+        if (statusFilter === 'inactive' && ad.active) return false;
+        if (q) {
+          return (
+            ad.partner.toLowerCase().includes(q) ||
+            ad.title.toLowerCase().includes(q) ||
+            ad.levels.some((l) => l.toLowerCase().includes(q))
+          );
+        }
+        return true;
+      })
+      .sort((a, b) => b.ctr - a.ctr || b.clicks - a.clicks || b.views - a.views);
+  }, [ads, statusFilter, searchTerm]);
+
+  const adTotals = useMemo(() => {
+    let totalViews = 0;
+    let totalClicks = 0;
+    let activeCount = 0;
+    for (const ad of ads) {
+      totalViews += ad.views;
+      totalClicks += ad.clicks;
+      if (ad.active) activeCount += 1;
+    }
+    const overallCtr = totalViews > 0 ? (totalClicks / totalViews) * 100 : 0;
+    return { totalViews, totalClicks, activeCount, overallCtr };
+  }, [ads]);
+
+  const openCreateModal = () => {
+    setEditingAd(null);
+    setFormState(EMPTY_AD_FORM);
+    setFormError(null);
+    setPreviewImgError(false);
+    setIsFormOpen(true);
+  };
+
+  const openEditModal = (ad: AdItem) => {
+    setEditingAd(ad);
+    setFormState({
+      partner: ad.partner,
+      title: ad.title,
+      imageUrl: ad.imageUrl,
+      link: ad.link,
+      levels: [...ad.levels],
+      active: ad.active,
+    });
+    setFormError(null);
+    setPreviewImgError(false);
+    setIsFormOpen(true);
+  };
+
+  const toggleFormLevel = (lvl: InsightLevelName) => {
+    setFormState((prev) => {
+      const exists = prev.levels.includes(lvl);
+      return {
+        ...prev,
+        levels: exists ? prev.levels.filter((item) => item !== lvl) : [...prev.levels, lvl],
+      };
+    });
+  };
+
+  const handleSaveAd = async (e: FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+
+    const partner = formState.partner.trim();
+    const title = formState.title.trim();
+    const imageUrl = formState.imageUrl.trim();
+    const link = formState.link.trim();
+
+    if (!partner) {
+      setFormError('Хамтрагчийн нэрийг оруулна уу.');
+      return;
+    }
+    if (!title) {
+      setFormError('Зарын гарчгийг оруулна уу.');
+      return;
+    }
+    if (imageUrl && !isHttpUrl(imageUrl)) {
+      setFormError('Зургийн URL нь https:// эсвэл http://-ээр эхэлсэн байх ёстой.');
+      return;
+    }
+    if (link && !isHttpUrl(link)) {
+      setFormError('Холбоос нь https:// эсвэл http://-ээр эхэлсэн байх ёстой.');
+      return;
+    }
+
+    setIsSavingForm(true);
+    try {
+      const payload: AdDraftPayload = {
+        partner,
+        title,
+        imageUrl,
+        link,
+        levels: formState.levels,
+        active: formState.active,
+      };
+      if (editingAd) {
+        await updateAdAdmin(editingAd.id, payload);
+      } else {
+        await createAdAdmin(payload);
+      }
+      setIsFormOpen(false);
+      await refreshAdminData();
+    } catch (err) {
+      setFormError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Зар хадгалах үед алдаа гарлаа.'
+      );
+    } finally {
+      setIsSavingForm(false);
+    }
+  };
+
+  const handleToggleActive = async (ad: AdItem) => {
+    setTogglingId(ad.id);
+    try {
+      const nextActive = !ad.active;
+      await setAdActiveAdmin(ad.id, nextActive);
+      setAds((prev) =>
+        prev.map((item) => (item.id === ad.id ? { ...item, active: nextActive } : item))
+      );
+    } catch {
+      setDataError('Зарын төлөв шинэчлэхэд алдаа гарлаа.');
+    } finally {
+      setTogglingId(null);
+    }
+  };
+
+  // 1. Auth loading gate
+  if (!authReady || (user && adminStatus === 'checking')) {
+    return (
+      <div className="min-h-dvh bg-surface text-on-surface flex items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-3 text-on-surface-variant">
+          <Loader2 className="w-6 h-6 animate-spin text-electric-cyan-text" aria-hidden="true" />
+          <p className="text-sm font-medium">Хандах эрх шалгаж байна...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // 2. Not signed in -> ONLY Login Form ("Нэвтрээгүй бол зөвхөн нэвтрэх форм.")
+  if (!user) {
+    return (
+      <div className="min-h-dvh bg-surface neon-canvas-bg text-on-surface flex items-center justify-center px-4 py-10">
+        <div className="w-full max-w-sm bg-surface-container-low border border-outline-variant rounded-2xl p-6 sm:p-7 shadow-xl space-y-6">
+          <div className="space-y-1.5 text-center">
+            <div className="w-11 h-11 rounded-xl bg-electric-cyan/15 border border-electric-cyan/40 text-electric-cyan-text flex items-center justify-center mx-auto mb-3">
+              <Lock className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <h1 className="text-xl font-bold tracking-tight text-on-surface">Админ нэвтрэлт</h1>
+            <p className="text-xs text-on-surface-variant">
+              Улаанбаатар Агаарын Чанар · Удирдлагын хэсэг
+            </p>
+          </div>
+
+          <form onSubmit={handleLoginSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <label
+                htmlFor="admin-email"
+                className="block text-xs font-semibold text-on-surface-variant"
+              >
+                Имэйл хаяг
+              </label>
+              <input
+                id="admin-email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="admin@example.com"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-electric-cyan"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="admin-password"
+                className="block text-xs font-semibold text-on-surface-variant"
+              >
+                Нууц үг
+              </label>
+              <div className="relative">
+                <input
+                  id="admin-password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="w-full pl-3.5 pr-10 py-2.5 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface placeholder:text-on-surface-variant/60 focus:outline-none focus:border-electric-cyan"
+                />
+                <button
+                  type="button"
+                  aria-label={showPassword ? 'Нууц үг нуух' : 'Нууц үг харуулах'}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-on-surface-variant hover:text-on-surface cursor-pointer"
+                >
+                  {showPassword ? (
+                    <EyeOff className="w-4 h-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="w-4 h-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {loginError && (
+              <div
+                role="alert"
+                className="rounded-xl bg-aqi-unhealthy/12 border border-hot-coral/45 px-3 py-2 text-xs text-neon-magenta-text"
+              >
+                {loginError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={isSigningIn}
+              className="w-full py-2.5 px-4 rounded-xl bg-electric-cyan text-[#0f172a] text-sm font-bold hover:opacity-90 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
+            >
+              {isSigningIn && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+              <span>{isSigningIn ? 'Нэвтэрч байна...' : 'Нэвтрэх'}</span>
+            </button>
+          </form>
+
+          <div className="pt-2 border-t border-outline-variant/45 text-center">
+            <button
+              type="button"
+              onClick={onExitAdmin}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-on-surface-variant hover:text-electric-cyan-text cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Үндсэн сайт руу буцах</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // 3. Signed in as non-admin user -> prompt to sign out and log in as admin
+  if (adminStatus !== 'authorized') {
+    return (
+      <div className="min-h-dvh bg-surface text-on-surface flex items-center justify-center px-4 py-10">
+        <div className="w-full max-w-sm bg-surface-container-low border border-outline-variant rounded-2xl p-6 text-center space-y-4">
+          <div className="w-11 h-11 rounded-xl bg-aqi-unhealthy/15 border border-hot-coral/45 text-neon-magenta-text flex items-center justify-center mx-auto">
+            <Lock className="w-5 h-5" aria-hidden="true" />
+          </div>
+          <div className="space-y-1">
+            <h1 className="text-lg font-bold text-on-surface">Админ эрхгүй бүртгэл</h1>
+            <p className="text-xs text-on-surface-variant leading-relaxed">
+              Одоо нэвтэрсэн <strong className="text-on-surface">{user.email ?? user.uid}</strong>{' '}
+              хаяг админ эрхгүй байна. Админ имэйл болон нууц үгээр нэвтэрнэ үү.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => void signOutUser()}
+              className="w-full py-2.5 px-4 rounded-xl bg-electric-cyan text-[#0f172a] text-sm font-bold hover:opacity-90 cursor-pointer"
+            >
+              Гарах ба админаар нэвтрэх
+            </button>
+            <button
+              type="button"
+              onClick={onExitAdmin}
+              className="w-full py-2 px-4 rounded-xl border border-outline-variant text-xs font-semibold text-on-surface-variant hover:text-on-surface cursor-pointer"
+            >
+              Үндсэн сайт руу буцах
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const aqiTier = snapshot?.avgAqi !== null && snapshot?.avgAqi !== undefined
+    ? getAqiTier(snapshot.avgAqi)
+    : null;
+
+  return (
+    <div className="min-h-dvh bg-surface text-on-surface flex flex-col">
+      {/* Top Bar */}
+      <header className="sticky top-0 z-30 bg-surface-container-low/95 backdrop-blur-md border-b border-outline-variant/60">
+        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={onExitAdmin}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container text-xs font-semibold text-on-surface-variant hover:text-on-surface whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Үндсэн сайт</span>
+            </button>
+            <span className="text-sm sm:text-base font-bold tracking-tight text-on-surface truncate">
+              Улаанбаатар · Админ самбар
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="hidden md:inline text-xs text-on-surface-variant truncate max-w-[200px]">
+              {user.email ?? user.uid}
+            </span>
+            <button
+              type="button"
+              onClick={() => void refreshAdminData()}
+              disabled={isLoadingData}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-outline-variant bg-surface-container text-xs font-semibold text-on-surface hover:border-electric-cyan/55 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 ${isLoadingData ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
+              <span>Шинэчлэх</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void signOutUser()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-hot-coral/40 bg-aqi-unhealthy/10 text-xs font-semibold text-neon-magenta-text hover:bg-aqi-unhealthy/20 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Гарах</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 max-w-[1280px] w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+        {dataError && (
+          <div
+            role="alert"
+            className="rounded-xl bg-aqi-unhealthy/12 border border-hot-coral/45 px-4 py-3 text-xs text-neon-magenta-text flex items-center justify-between gap-3"
+          >
+            <span>{dataError}</span>
+            <button
+              type="button"
+              onClick={() => void refreshAdminData()}
+              className="px-2.5 py-1 rounded-lg border border-hot-coral/40 font-bold hover:opacity-90 shrink-0 cursor-pointer"
+            >
+              Дахин оролдох
+            </button>
+          </div>
+        )}
+
+        {/* 1. DASHBOARD */}
+        <section aria-labelledby="admin-dashboard-heading" className="space-y-4">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h1 id="admin-dashboard-heading" className="text-lg font-bold text-on-surface">
+              Dashboard
+            </h1>
+            <span className="text-xs text-on-surface-variant tabular-nums">
+              Нийт зар: {ads.length} · Идэвхтэй: {adTotals.activeCount} · Дундаж CTR:{' '}
+              {adTotals.overallCtr.toFixed(2)}%
+            </span>
+          </div>
+
+          {/* 4 KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Odoogiin AQI */}
+            <div className="rounded-xl bg-surface-container-low border border-outline-variant p-4 space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-on-surface-variant">
+                <span>Одоогийн AQI</span>
+                <Activity className="w-4 h-4 text-electric-cyan-text" aria-hidden="true" />
+              </div>
+              <p
+                className={`text-3xl font-bold tabular-nums ${
+                  aqiTier ? aqiTier.neonTextClass : 'text-on-surface'
+                }`}
+              >
+                {snapshot?.avgAqi !== null && snapshot?.avgAqi !== undefined
+                  ? snapshot.avgAqi
+                  : '—'}
+              </p>
+              <p className="text-xs text-on-surface-variant tabular-nums">
+                {snapshot?.stationCount ? `${snapshot.stationCount} станцын дундаж` : 'cache/latest'}
+              </p>
+            </div>
+
+            {/* Level */}
+            <div className="rounded-xl bg-surface-container-low border border-outline-variant p-4 space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-on-surface-variant">
+                <span>Түвшин (Level)</span>
+                <Layers className="w-4 h-4 text-glowing-amber-text" aria-hidden="true" />
+              </div>
+              <p className="text-xl font-bold text-on-surface leading-snug pt-1">
+                {snapshot?.level ?? 'Мэдээлэлгүй'}
+              </p>
+              <p className="text-xs text-on-surface-variant">
+                {aqiTier ? aqiTier.shortLabel : 'Хотын дундаж үнэлгээ'}
+              </p>
+            </div>
+
+            {/* Last updated */}
+            <div className="rounded-xl bg-surface-container-low border border-outline-variant p-4 space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-on-surface-variant">
+                <span>Сүүлд шинэчилсэн цаг</span>
+                <RefreshCw className="w-4 h-4 text-vivid-lime-text" aria-hidden="true" />
+              </div>
+              <p className="text-base font-bold text-on-surface tabular-nums pt-1">
+                {formatUbDateTime(snapshot?.cacheUpdatedAtMs ?? null)}
+              </p>
+              <p className="text-xs text-on-surface-variant tabular-nums">
+                {snapshot?.cacheUpdatedAtMs
+                  ? `${formatRelativeAgo(snapshot.cacheUpdatedAtMs)} · УБ цаг`
+                  : 'cache/latest хоосон'}
+              </p>
+            </div>
+
+            {/* Readings count */}
+            <div className="rounded-xl bg-surface-container-low border border-outline-variant p-4 space-y-1.5">
+              <div className="flex items-center justify-between text-xs text-on-surface-variant">
+                <span>Readings тоо</span>
+                <Database className="w-4 h-4 text-deep-violet-text" aria-hidden="true" />
+              </div>
+              <p className="text-3xl font-bold text-on-surface tabular-nums">
+                {snapshot ? snapshot.readingsCount.toLocaleString('en-US') : '—'}
+              </p>
+              <p className="text-xs text-on-surface-variant">
+                Нийт бүртгэгдсэн түүх (readings)
+              </p>
+            </div>
+          </div>
+
+          {/* Latest AI Explanation Card */}
+          <div className="rounded-xl bg-surface-container-low border border-outline-variant p-5 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-outline-variant/50">
+              <div className="flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-electric-cyan-text" aria-hidden="true" />
+                <h2 className="text-sm font-bold text-on-surface">Сүүлийн AI тайлбар</h2>
+              </div>
+              {snapshot?.latestInsight && (
+                <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant tabular-nums">
+                  <span className="font-semibold text-on-surface">
+                    {snapshot.latestInsight.station}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>{snapshot.latestInsight.level}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{formatUbDateTime(snapshot.latestInsight.createdAtMs)}</span>
+                </div>
+              )}
+            </div>
+
+            {isLoadingData && !snapshot ? (
+              <div className="space-y-2 py-1">
+                <div className="h-3.5 w-3/4 rounded bg-surface-container-highest animate-pulse" />
+                <div className="h-3.5 w-full rounded bg-surface-container-highest animate-pulse" />
+              </div>
+            ) : snapshot?.latestInsight ? (
+              <p className="text-sm leading-relaxed text-on-surface">
+                {snapshot.latestInsight.text}
+              </p>
+            ) : (
+              <p className="text-xs text-on-surface-variant">
+                Одоогоор хадгалагдсан AI тайлбар (insights) алга байна.
+              </p>
+            )}
+          </div>
+        </section>
+
+        {/* 2. ЗАРУУД TABLE (Sorted by CTR) */}
+        <section aria-labelledby="admin-ads-heading" className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 id="admin-ads-heading" className="text-lg font-bold text-on-surface">
+                Зарууд
+              </h2>
+              <p className="text-xs text-on-surface-variant flex items-center gap-1.5 mt-0.5">
+                <TrendingUp className="w-3.5 h-3.5 text-electric-cyan-text" aria-hidden="true" />
+                <span>CTR (clicks / views %) үзүүлэлтээр буурахаар эрэмбэлсэн · Устгахгүй, идэвхгүй болгоно</span>
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-electric-cyan text-[#0f172a] text-xs font-bold hover:opacity-90 active:scale-95 transition-all whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              <span>Зар нэмэх</span>
+            </button>
+          </div>
+
+          {/* Search & Status Filter */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="relative flex-1 min-w-[220px] max-w-sm">
+              <Search
+                className="w-4 h-4 text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Хамтрагч эсвэл гарчгаар хайх..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant text-xs text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-electric-cyan"
+              />
+            </div>
+
+            <div className="flex items-center gap-1 p-1 bg-surface-container rounded-xl border border-outline-variant/60">
+              {(
+                [
+                  { id: 'all', label: 'Бүгд' },
+                  { id: 'active', label: 'Идэвхтэй' },
+                  { id: 'inactive', label: 'Идэвхгүй' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setStatusFilter(item.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                    statusFilter === item.id
+                      ? 'bg-electric-cyan text-[#0f172a]'
+                      : 'text-on-surface-variant hover:text-on-surface'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Table */}
+          <div className="rounded-xl bg-surface-container-low border border-outline-variant overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-outline-variant bg-surface-container/60 text-[11px] font-semibold text-on-surface-variant">
+                    <th className="py-3 px-4 whitespace-nowrap">Хамтрагч</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Гарчиг</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Levels</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Active</th>
+                    <th className="py-3 px-4 text-right whitespace-nowrap">Views</th>
+                    <th className="py-3 px-4 text-right whitespace-nowrap">Clicks</th>
+                    <th className="py-3 px-4 text-right whitespace-nowrap">CTR (%)</th>
+                    <th className="py-3 px-4 text-right whitespace-nowrap">Үйлдэл</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant/50 text-xs">
+                  {isLoadingData && ads.length === 0 ? (
+                    Array.from({ length: 3 }).map((_, idx) => (
+                      <tr key={idx}>
+                        <td colSpan={8} className="py-3.5 px-4">
+                          <div className="h-4 w-full rounded bg-surface-container-highest animate-pulse" />
+                        </td>
+                      </tr>
+                    ))
+                  ) : sortedFilteredAds.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-10 px-4 text-center space-y-3">
+                        <p className="text-sm font-medium text-on-surface-variant">
+                          {ads.length === 0
+                            ? 'Одоогоор бүртгэгдсэн зар алга байна.'
+                            : 'Хайлтад тохирох зар олдсонгүй.'}
+                        </p>
+                        {ads.length === 0 && (
+                          <button
+                            type="button"
+                            onClick={openCreateModal}
+                            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-electric-cyan text-[#0f172a] text-xs font-bold cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span>Анхны зар нэмэх</span>
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  ) : (
+                    sortedFilteredAds.map((ad) => (
+                      <tr
+                        key={ad.id}
+                        className={`hover:bg-surface-container/50 transition-colors ${
+                          ad.active ? '' : 'opacity-65'
+                        }`}
+                      >
+                        <td className="py-3 px-4 font-semibold text-on-surface whitespace-nowrap">
+                          {ad.partner}
+                        </td>
+                        <td className="py-3 px-4 max-w-[260px]">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {ad.imageUrl && isHttpUrl(ad.imageUrl) ? (
+                              <img
+                                src={ad.imageUrl}
+                                alt={ad.title}
+                                referrerPolicy="no-referrer"
+                                className="w-8 h-8 rounded-lg object-cover border border-outline-variant shrink-0 bg-surface-container"
+                              />
+                            ) : (
+                              <div className="w-8 h-8 rounded-lg border border-outline-variant bg-surface-container flex items-center justify-center shrink-0 text-on-surface-variant">
+                                <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="font-medium text-on-surface truncate">{ad.title}</p>
+                              {ad.link && isHttpUrl(ad.link) && (
+                                <a
+                                  href={ad.link}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-[11px] text-electric-cyan-text hover:underline truncate max-w-[200px]"
+                                >
+                                  <span className="truncate">{ad.link}</span>
+                                  <ExternalLink className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-on-surface-variant max-w-[210px]">
+                          {ad.levels.length === 0 ? (
+                            <span>Бүх түвшин</span>
+                          ) : (
+                            <span className="line-clamp-2">{ad.levels.join(' · ')}</span>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={ad.active}
+                            disabled={togglingId === ad.id}
+                            onClick={() => void handleToggleActive(ad)}
+                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50 ${
+                              ad.active
+                                ? 'bg-vivid-lime/15 border-vivid-lime/50 text-vivid-lime-text'
+                                : 'bg-surface-container border-outline-variant text-on-surface-variant'
+                            }`}
+                          >
+                            <span>{ad.active ? 'Идэвхтэй' : 'Идэвхгүй'}</span>
+                          </button>
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-on-surface whitespace-nowrap">
+                          {ad.views.toLocaleString('en-US')}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-on-surface whitespace-nowrap">
+                          {ad.clicks.toLocaleString('en-US')}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono font-bold tabular-nums text-electric-cyan-text whitespace-nowrap">
+                          {ad.ctr.toFixed(2)}%
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditModal(ad)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-outline-variant bg-surface-container text-[11px] font-semibold text-on-surface hover:border-electric-cyan/60 cursor-pointer"
+                            >
+                              <Edit3 className="w-3 h-3" aria-hidden="true" />
+                              <span>Засах</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={togglingId === ad.id}
+                              onClick={() => void handleToggleActive(ad)}
+                              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold cursor-pointer disabled:opacity-50 ${
+                                ad.active
+                                  ? 'border-hot-coral/40 bg-aqi-unhealthy/10 text-neon-magenta-text hover:bg-aqi-unhealthy/20'
+                                  : 'border-vivid-lime/45 bg-vivid-lime/12 text-vivid-lime-text hover:bg-vivid-lime/20'
+                              }`}
+                            >
+                              {ad.active ? 'Идэвхгүй болгох' : 'Идэвхжүүлэх'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* 3. Зар нэмэх / засах Modal */}
+      {isFormOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="ad-form-modal-title"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto"
+        >
+          <div className="w-full max-w-lg rounded-2xl bg-surface-container-low border border-outline-variant shadow-2xl overflow-hidden my-auto">
+            <div className="flex items-center justify-between px-5 py-4 border-b border-outline-variant/60">
+              <h2 id="ad-form-modal-title" className="text-base font-bold text-on-surface">
+                {editingAd ? 'Зар засах' : 'Шинэ зар нэмэх'}
+              </h2>
+              <button
+                type="button"
+                aria-label="Цонх хаах"
+                onClick={() => setIsFormOpen(false)}
+                className="p-1 rounded-lg text-on-surface-variant hover:text-on-surface cursor-pointer"
+              >
+                <X className="w-5 h-5" aria-hidden="true" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAd} className="p-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="ad-partner"
+                    className="block text-xs font-semibold text-on-surface-variant"
+                  >
+                    Хамтрагч (partner) *
+                  </label>
+                  <input
+                    id="ad-partner"
+                    type="text"
+                    required
+                    maxLength={120}
+                    value={formState.partner}
+                    onChange={(e) =>
+                      setFormState((prev) => ({ ...prev, partner: e.target.value }))
+                    }
+                    placeholder="Ж: Агаар Шүүгч ХХК"
+                    className="w-full px-3 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-electric-cyan"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="ad-title"
+                    className="block text-xs font-semibold text-on-surface-variant"
+                  >
+                    Гарчиг (title) *
+                  </label>
+                  <input
+                    id="ad-title"
+                    type="text"
+                    required
+                    maxLength={140}
+                    value={formState.title}
+                    onChange={(e) =>
+                      setFormState((prev) => ({ ...prev, title: e.target.value }))
+                    }
+                    placeholder="Ж: HEPA агаар цэвэршүүлэгч -20%"
+                    className="w-full px-3 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-electric-cyan"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="ad-image-url"
+                  className="block text-xs font-semibold text-on-surface-variant"
+                >
+                  Зургийн URL (image URL)
+                </label>
+                <input
+                  id="ad-image-url"
+                  type="url"
+                  maxLength={500}
+                  value={formState.imageUrl}
+                  onChange={(e) => {
+                    setPreviewImgError(false);
+                    setFormState((prev) => ({ ...prev, imageUrl: e.target.value }));
+                  }}
+                  placeholder="https://example.com/banner.jpg"
+                  className="w-full px-3 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-electric-cyan"
+                />
+                {formState.imageUrl.trim() && isHttpUrl(formState.imageUrl) && !previewImgError && (
+                  <div className="mt-2 rounded-xl border border-outline-variant overflow-hidden bg-surface-container max-h-28 flex items-center justify-center">
+                    <img
+                      src={formState.imageUrl.trim()}
+                      alt="Урьдчилсан зураг"
+                      referrerPolicy="no-referrer"
+                      onError={() => setPreviewImgError(true)}
+                      className="max-h-28 w-full object-cover"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-1">
+                <label
+                  htmlFor="ad-link"
+                  className="block text-xs font-semibold text-on-surface-variant"
+                >
+                  Холбоос (link)
+                </label>
+                <input
+                  id="ad-link"
+                  type="url"
+                  maxLength={500}
+                  value={formState.link}
+                  onChange={(e) => setFormState((prev) => ({ ...prev, link: e.target.value }))}
+                  placeholder="https://example.com/promo"
+                  className="w-full px-3 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant text-sm text-on-surface focus:outline-none focus:border-electric-cyan"
+                />
+              </div>
+
+              {/* Levels checkboxes */}
+              <div className="space-y-2">
+                <span className="block text-xs font-semibold text-on-surface-variant">
+                  Харагдах AQI түвшин (levels)
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {AQI_LEVEL_OPTIONS.map((opt) => {
+                    const checked = formState.levels.includes(opt.value);
+                    return (
+                      <label
+                        key={opt.value}
+                        className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs cursor-pointer transition-colors ${
+                          checked
+                            ? 'bg-electric-cyan/12 border-electric-cyan/60 text-on-surface font-semibold'
+                            : 'bg-surface-container border-outline-variant/70 text-on-surface-variant hover:text-on-surface'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleFormLevel(opt.value)}
+                            className="accent-[#00e5ff] w-4 h-4 rounded cursor-pointer"
+                          />
+                          <span className="truncate">{opt.value}</span>
+                        </span>
+                        <span className="text-[11px] tabular-nums opacity-75 shrink-0">
+                          {opt.range}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-on-surface-variant">
+                  Аль ч түвшин сонгохгүй бол бүх AQI түвшинд харагдана.
+                </p>
+              </div>
+
+              {/* Active toggle */}
+              <div className="flex items-center justify-between px-3.5 py-3 rounded-xl bg-surface-container border border-outline-variant/70">
+                <div>
+                  <p className="text-xs font-semibold text-on-surface">Идэвхтэй эсэх (active)</p>
+                  <p className="text-[11px] text-on-surface-variant">
+                    Зар устгах боломжгүй — зөвхөн идэвхгүй болгож нууна.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={formState.active}
+                  onClick={() =>
+                    setFormState((prev) => ({ ...prev, active: !prev.active }))
+                  }
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors cursor-pointer ${
+                    formState.active
+                      ? 'bg-vivid-lime border-vivid-lime'
+                      : 'bg-surface-container-highest border-outline-variant'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-[#0f172a] transition-transform ${
+                      formState.active ? 'translate-x-6' : 'translate-x-1'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Read-only Views & Clicks notice when editing (cannot edit manually) */}
+              {editingAd && (
+                <div className="rounded-xl bg-surface-container border border-outline-variant/60 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-4 tabular-nums">
+                    <span className="inline-flex items-center gap-1 text-on-surface-variant">
+                      <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                      Үзэлт: <strong className="text-on-surface">{editingAd.views}</strong>
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-on-surface-variant">
+                      <MousePointerClick className="w-3.5 h-3.5" aria-hidden="true" />
+                      Даралт: <strong className="text-on-surface">{editingAd.clicks}</strong>
+                    </span>
+                    <span className="font-bold text-electric-cyan-text">
+                      CTR: {editingAd.ctr.toFixed(2)}%
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-on-surface-variant">
+                    Гараар засах боломжгүй
+                  </span>
+                </div>
+              )}
+
+              {formError && (
+                <div
+                  role="alert"
+                  className="rounded-xl bg-aqi-unhealthy/12 border border-hot-coral/45 px-3 py-2 text-xs text-neon-magenta-text"
+                >
+                  {formError}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-outline-variant/50">
+                <button
+                  type="button"
+                  onClick={() => setIsFormOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-outline-variant text-xs font-semibold text-on-surface-variant hover:text-on-surface cursor-pointer"
+                >
+                  Болих
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingForm}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-electric-cyan text-[#0f172a] text-xs font-bold hover:opacity-90 cursor-pointer disabled:opacity-60"
+                >
+                  {isSavingForm ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  )}
+                  <span>{editingAd ? 'Хадгалах' : 'Нэмэх'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

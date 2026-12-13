@@ -28,6 +28,7 @@ import {
 } from '../data/airQuality';
 import { AiInsightCard } from './AiInsightCard';
 import { HourlyAqiChart, ReadingsHistoryMiniChart } from './AqiCharts';
+import { SponsoredAdCard } from './SponsoredAdCard';
 
 interface TodayViewProps {
   stations: Station[];
@@ -338,6 +339,8 @@ export function TodayView({
             onLocateMe={onLocateMe}
             onSelectWaqiStation={onSelectInsightUid}
           />
+
+          <SponsoredAdCard aqi={selectedStation.aqi} />
 
           {/* 3-Column Metrics */}
           <section className="grid grid-cols-3 gap-2.5">
@@ -726,6 +729,8 @@ export function TodayView({
               onLocateMe={onLocateMe}
               onSelectWaqiStation={onSelectInsightUid}
             />
+
+            <SponsoredAdCard aqi={selectedStation.aqi} />
 
             {/* 24h Station Detail Chart + 24h City Average Readings History Mini Chart */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">

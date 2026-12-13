@@ -16,6 +16,7 @@ import {
   Wind,
   X,
 } from 'lucide-react';
+import { AdminPage } from './components/AdminPage';
 import { AdviceView } from './components/AdviceView';
 import { AiChatView } from './components/AiChatView';
 import { MapView } from './components/MapView';
@@ -101,6 +102,18 @@ export default function App() {
     updateUserProfileFields,
     loadRecentReadings24h,
   } = useFirebase();
+
+  const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
+    typeof window !== 'undefined' && window.location.hash.startsWith('#/admin')
+  );
+
+  useEffect(() => {
+    const syncHash = () => {
+      setIsAdminRoute(window.location.hash.startsWith('#/admin'));
+    };
+    window.addEventListener('hashchange', syncHash);
+    return () => window.removeEventListener('hashchange', syncHash);
+  }, []);
 
   const [activeTab, setActiveTab] = useState<TabId>('today');
 
@@ -830,6 +843,16 @@ export default function App() {
     () => notificationHistory.filter((n) => !n.read).length,
     [notificationHistory]
   );
+
+  if (isAdminRoute) {
+    return (
+      <AdminPage
+        onExitAdmin={() => {
+          window.location.hash = '';
+        }}
+      />
+    );
+  }
 
   if (!selectedStation) return null;
 

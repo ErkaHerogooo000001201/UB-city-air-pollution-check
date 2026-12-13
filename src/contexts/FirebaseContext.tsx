@@ -6,13 +6,22 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  type User,
+} from 'firebase/auth';
 import {
   Timestamp,
   collection,
   doc,
+  getCountFromServer,
   getDoc,
   getDocs,
+  increment,
   limit,
   orderBy,
   query,
@@ -24,6 +33,43 @@ import {
 import { OperationType, auth, db, googleProvider, handleFirestoreError } from '../firebase';
 import type { ColorThemeId, MedicalConditionId } from '../data/airQuality';
 import type { AlertPrefs } from '../components/Modals';
+
+export const ADMIN_UID = '8uzyssTFm1cKuIdlZpYlH1xvMZC3';
+export const ADMIN_FALLBACK_EMAIL = 'mozart51424@gmail.com';
+
+export const AQI_LEVEL_OPTIONS = [
+  { value: 'Сайн', range: '0–50' },
+  { value: 'Дунд', range: '51–100' },
+  { value: 'Мэдрэмтгий бүлэгт муу', range: '101–150' },
+  { value: 'Муу', range: '151–200' },
+  { value: 'Маш муу', range: '201–300' },
+  { value: 'Аюултай', range: '301+' },
+] as const;
+
+export type InsightLevelName = (typeof AQI_LEVEL_OPTIONS)[number]['value'];
+
+const ALLOWED_AQI_LEVEL_SET = new Set<string>(AQI_LEVEL_OPTIONS.map((o) => o.value));
+
+export function getInsightLevelForAqi(aqi: number): InsightLevelName {
+  if (aqi <= 50) return 'Сайн';
+  if (aqi <= 100) return 'Дунд';
+  if (aqi <= 150) return 'Мэдрэмтгий бүлэгт муу';
+  if (aqi <= 200) return 'Муу';
+  if (aqi <= 300) return 'Маш муу';
+  return 'Аюултай';
+}
+
+export function isHttpUrl(value: string): boolean {
+  if (!value) return false;
+  return /^https?:\/\/.+/i.test(value.trim());
+}
+
+export function isAdminUser(user: User | null): boolean {
+  if (!user) return false;
+  if (user.uid === ADMIN_UID) return true;
+  if (user.emailVerified && user.email === ADMIN_FALLBACK_EMAIL) return true;
+  return false;
+}
 
 const ALLOWED_MEDICAL_IDS = new Set<string>([
   'none',
@@ -60,6 +106,61 @@ export interface AirReadingPoint {
   stationCount: number;
   atMs: number;
   timeLabel: string;
+}
+
+export interface AdItem {
+  id: string;
+  partner: string;
+  title: string;
+  imageUrl: string;
+  link: string;
+  levels: InsightLevelName[];
+  active: boolean;
+  views: number;
+  clicks: number;
+  ctr: number;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface AdDraftPayload {
+  partner: string;
+  title: string;
+  imageUrl: string;
+  link: string;
+  levels: InsightLevelName[];
+  active: boolean;
+}
+
+export interface AdminLatestInsight {
+  id: string;
+  station: string;
+  level: string;
+  text: string;
+  createdAtMs: number;
+}
+
+export interface AdminDashboardSnapshot {
+  avgAqi: number | null;
+  level: string | null;
+  stationCount: number;
+  cacheUpdatedAtMs: number | null;
+  readingsCount: number;
+  latestInsight: AdminLatestInsight | null;
+}
+
+function timestampToMs(ts: unknown): number {
+  if (!ts) return 0;
+  if (typeof ts === 'string') {
+    const parsed = Date.parse(ts);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  if (typeof ts === 'object') {
+    const obj = ts as { toMillis?: () => number; seconds?: number };
+    if (typeof obj.toMillis === 'function') return obj.toMillis();
+    if (typeof obj.seconds === 'number') return obj.seconds * 1000;
+  }
+  return 0;
 }
 
 function sanitizeMedicalConditions(items: unknown): MedicalConditionId[] {
@@ -133,6 +234,62 @@ function sanitizeOutdoorMins(mins: unknown): number {
   return Math.max(0, Math.min(1440, num));
 }
 
+function sanitizeAdLevels(items: unknown): InsightLevelName[] {
+  if (!Array.isArray(items)) return [];
+  const seen = new Set<InsightLevelName>();
+  for (const item of items) {
+    if (typeof item === 'string' && ALLOWED_AQI_LEVEL_SET.has(item)) {
+      seen.add(item as InsightLevelName);
+    }
+  }
+  return Array.from(seen).slice(0, 6);
+}
+
+function sanitizeAdUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim().slice(0, 500);
+  if (!trimmed) return '';
+  return /^https?:\/\/.+$/i.test(trimmed) ? trimmed : '';
+}
+
+function normalizeAdDoc(id: string, raw: Record<string, unknown>): AdItem {
+  const views =
+    typeof raw.views === 'number' && Number.isFinite(raw.views) && raw.views >= 0
+      ? Math.round(raw.views)
+      : 0;
+  const clicks =
+    typeof raw.clicks === 'number' && Number.isFinite(raw.clicks) && raw.clicks >= 0
+      ? Math.round(raw.clicks)
+      : 0;
+  const ctr = views > 0 ? (clicks / views) * 100 : 0;
+
+  return {
+    id,
+    partner: typeof raw.partner === 'string' && raw.partner.trim() ? raw.partner.trim() : 'Хамтрагч',
+    title: typeof raw.title === 'string' ? raw.title.trim() : '',
+    imageUrl: sanitizeAdUrl(raw.imageUrl),
+    link: sanitizeAdUrl(raw.link ?? raw.url),
+    levels: sanitizeAdLevels(raw.levels),
+    active: Boolean(raw.active),
+    views,
+    clicks,
+    ctr,
+    createdAtMs: timestampToMs(raw.createdAt),
+    updatedAtMs: timestampToMs(raw.updatedAt),
+  };
+}
+
+function normalizeAdDraft(payload: AdDraftPayload): AdDraftPayload {
+  return {
+    partner: payload.partner.trim().slice(0, 120),
+    title: payload.title.trim().slice(0, 140),
+    imageUrl: sanitizeAdUrl(payload.imageUrl),
+    link: sanitizeAdUrl(payload.link),
+    levels: sanitizeAdLevels(payload.levels),
+    active: Boolean(payload.active),
+  };
+}
+
 interface FirebaseContextValue {
   user: User | null;
   authReady: boolean;
@@ -141,7 +298,9 @@ interface FirebaseContextValue {
   authError: string | null;
   clearAuthError: () => void;
   signInWithGoogle: () => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<void>;
   signOutUser: () => Promise<void>;
+  checkIsAdmin: (targetUser: User | null) => Promise<boolean>;
   loadOrInitUserProfile: (
     targetUser: User,
     fallbackDefaults: CloudUserProfile
@@ -157,6 +316,14 @@ interface FirebaseContextValue {
     payload: CloudDailyHealthLog
   ) => Promise<void>;
   loadRecentReadings24h: () => Promise<AirReadingPoint[]>;
+  loadAdminDashboardSnapshot: () => Promise<AdminDashboardSnapshot>;
+  loadAllAdsAdmin: () => Promise<AdItem[]>;
+  createAdAdmin: (payload: AdDraftPayload) => Promise<string>;
+  updateAdAdmin: (adId: string, payload: AdDraftPayload) => Promise<void>;
+  setAdActiveAdmin: (adId: string, active: boolean) => Promise<void>;
+  loadActiveAdsPublic: () => Promise<AdItem[]>;
+  trackAdView: (adId: string) => Promise<void>;
+  trackAdClick: (adId: string) => Promise<void>;
 }
 
 const FirebaseContext = createContext<FirebaseContextValue | null>(null);
@@ -194,6 +361,16 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const signInWithEmail = useCallback(async (email: string, password: string) => {
+    setIsSigningIn(true);
+    setAuthError(null);
+    try {
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+    } finally {
+      setIsSigningIn(false);
+    }
+  }, []);
+
   const signOutUser = useCallback(async () => {
     setAuthError(null);
     try {
@@ -201,6 +378,20 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     } catch {
       setAuthError('Гарах үед алдаа гарлаа.');
     }
+  }, []);
+
+  const checkIsAdmin = useCallback(async (targetUser: User | null): Promise<boolean> => {
+    if (!targetUser) return false;
+    if (isAdminUser(targetUser)) return true;
+    if (targetUser.emailVerified && VALID_ID_REGEX.test(targetUser.uid)) {
+      try {
+        const snap = await getDoc(doc(db, 'admins', targetUser.uid));
+        return snap.exists();
+      } catch {
+        return false;
+      }
+    }
+    return false;
   }, []);
 
   const loadOrInitUserProfile = useCallback(
@@ -401,19 +592,13 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
       const points: AirReadingPoint[] = [];
       snap.forEach((docSnap) => {
         const raw = docSnap.data();
-        const avgAqi = typeof raw.avgAqi === 'number' && Number.isFinite(raw.avgAqi)
-          ? Math.max(0, Math.min(1000, Math.round(raw.avgAqi)))
-          : null;
+        const avgAqi =
+          typeof raw.avgAqi === 'number' && Number.isFinite(raw.avgAqi)
+            ? Math.max(0, Math.min(1000, Math.round(raw.avgAqi)))
+            : null;
         if (avgAqi === null) return;
 
-        const ts = raw.at;
-        const atMs =
-          ts && typeof ts.toMillis === 'function'
-            ? ts.toMillis()
-            : ts && typeof ts.seconds === 'number'
-            ? ts.seconds * 1000
-            : Date.now();
-
+        const atMs = timestampToMs(raw.at) || Date.now();
         points.push({
           id: docSnap.id,
           avgAqi,
@@ -430,6 +615,178 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const loadAdminDashboardSnapshot = useCallback(async (): Promise<AdminDashboardSnapshot> => {
+    let avgAqi: number | null = null;
+    let level: string | null = null;
+    let stationCount = 0;
+    let cacheUpdatedAtMs: number | null = null;
+
+    try {
+      const cacheSnap = await getDoc(doc(db, 'cache', 'latest'));
+      if (cacheSnap.exists()) {
+        const raw = cacheSnap.data();
+        if (typeof raw.avgAqi === 'number' && Number.isFinite(raw.avgAqi)) {
+          avgAqi = Math.max(0, Math.min(1000, Math.round(raw.avgAqi)));
+        }
+        level = typeof raw.level === 'string' && raw.level.trim() ? raw.level.trim() : null;
+        stationCount = Array.isArray(raw.stations) ? raw.stations.length : 0;
+        const ms = timestampToMs(raw.updatedAt);
+        cacheUpdatedAtMs = ms > 0 ? ms : null;
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.GET, 'cache/latest');
+    }
+
+    let readingsCount = 0;
+    try {
+      const countSnap = await getCountFromServer(collection(db, 'readings'));
+      readingsCount = countSnap.data().count;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'readings');
+    }
+
+    let latestInsight: AdminLatestInsight | null = null;
+    try {
+      const insightSnap = await getDocs(
+        query(collection(db, 'insights'), orderBy('createdAt', 'desc'), limit(1))
+      );
+      const firstDoc = insightSnap.docs[0];
+      if (firstDoc) {
+        const raw = firstDoc.data();
+        latestInsight = {
+          id: firstDoc.id,
+          station: typeof raw.station === 'string' ? raw.station : 'Улаанбаатар станц',
+          level: typeof raw.level === 'string' ? raw.level : '',
+          text: typeof raw.text === 'string' ? raw.text : '',
+          createdAtMs: timestampToMs(raw.createdAt),
+        };
+      }
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'insights');
+    }
+
+    return {
+      avgAqi,
+      level,
+      stationCount,
+      cacheUpdatedAtMs,
+      readingsCount,
+      latestInsight,
+    };
+  }, []);
+
+  const loadAllAdsAdmin = useCallback(async (): Promise<AdItem[]> => {
+    try {
+      const snap = await getDocs(query(collection(db, 'ads'), limit(100)));
+      const items = snap.docs.map((d) => normalizeAdDoc(d.id, d.data() as Record<string, unknown>));
+      return items.sort(
+        (a, b) => b.ctr - a.ctr || b.clicks - a.clicks || b.views - a.views
+      );
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'ads');
+    }
+  }, []);
+
+  const createAdAdmin = useCallback(async (payload: AdDraftPayload): Promise<string> => {
+    const clean = normalizeAdDraft(payload);
+    if (!clean.partner || !clean.title) {
+      throw new Error('Хамтрагч болон гарчиг заавал бөглөнө үү.');
+    }
+    const newRef = doc(collection(db, 'ads'));
+    try {
+      await setDoc(newRef, {
+        partner: clean.partner,
+        title: clean.title,
+        imageUrl: clean.imageUrl,
+        link: clean.link,
+        levels: clean.levels,
+        active: clean.active,
+        views: 0,
+        clicks: 0,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return newRef.id;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `ads/${newRef.id}`);
+    }
+  }, []);
+
+  const updateAdAdmin = useCallback(
+    async (adId: string, payload: AdDraftPayload): Promise<void> => {
+      if (!VALID_ID_REGEX.test(adId)) {
+        throw new Error('Зарын ID буруу байна.');
+      }
+      const clean = normalizeAdDraft(payload);
+      if (!clean.partner || !clean.title) {
+        throw new Error('Хамтрагч болон гарчиг заавал бөглөнө үү.');
+      }
+      try {
+        await updateDoc(doc(db, 'ads', adId), {
+          partner: clean.partner,
+          title: clean.title,
+          imageUrl: clean.imageUrl,
+          link: clean.link,
+          levels: clean.levels,
+          active: clean.active,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `ads/${adId}`);
+      }
+    },
+    []
+  );
+
+  const setAdActiveAdmin = useCallback(async (adId: string, active: boolean): Promise<void> => {
+    if (!VALID_ID_REGEX.test(adId)) return;
+    try {
+      await updateDoc(doc(db, 'ads', adId), {
+        active,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, `ads/${adId}`);
+    }
+  }, []);
+
+  const loadActiveAdsPublic = useCallback(async (): Promise<AdItem[]> => {
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'ads'), where('active', '==', true), limit(25))
+      );
+      return snap.docs.map((d) => normalizeAdDoc(d.id, d.data() as Record<string, unknown>));
+    } catch (err) {
+      console.warn('Public ads load skipped:', err);
+      return [];
+    }
+  }, []);
+
+  const trackAdView = useCallback(async (adId: string): Promise<void> => {
+    if (!VALID_ID_REGEX.test(adId)) return;
+    try {
+      await updateDoc(doc(db, 'ads', adId), {
+        views: increment(1),
+      });
+    } catch (err) {
+      console.warn('Ad view increment skipped:', err);
+    }
+  }, []);
+
+  const trackAdClick = useCallback(async (adId: string): Promise<void> => {
+    if (!VALID_ID_REGEX.test(adId)) return;
+    try {
+      await updateDoc(doc(db, 'ads', adId), {
+        clicks: increment(1),
+      });
+    } catch (err) {
+      console.warn('Ad click increment skipped:', err);
+    }
+  }, []);
+
+  // Keep GoogleAuthProvider import alive if needed externally
+  void GoogleAuthProvider;
+
   return (
     <FirebaseContext.Provider
       value={{
@@ -440,12 +797,22 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         authError,
         clearAuthError: () => setAuthError(null),
         signInWithGoogle,
+        signInWithEmail,
         signOutUser,
+        checkIsAdmin,
         loadOrInitUserProfile,
         updateUserProfileFields,
         loadDailyHealthLog,
         saveDailyHealthLog,
         loadRecentReadings24h,
+        loadAdminDashboardSnapshot,
+        loadAllAdsAdmin,
+        createAdAdmin,
+        updateAdAdmin,
+        setAdActiveAdmin,
+        loadActiveAdsPublic,
+        trackAdView,
+        trackAdClick,
       }}
     >
       {children}

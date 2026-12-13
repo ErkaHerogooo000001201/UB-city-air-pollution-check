@@ -9,12 +9,13 @@
 3. **Rate-Limited Public Air Cache (`/cache/{cacheId}`)**:
    - Publicly readable cache document (`cache/latest`) strictly constrained to `['stations', 'avgAqi', 'level', 'updatedAt']`, bounded array size (`<= 100`), numeric `avgAqi` (`0..1000`), server timestamp `request.time`, and minimum 5-minute cooldown between updates.
 4. **Append-Only History & Insights (`/readings/{readingId}`, `/insights/{insightId}`)**:
-   - Publicly readable; `/readings` creates require exact allowed keys, strict bounds (`avgAqi` `0..1000`), and server timestamps (`request.time`).
-   - `/insights/{insightId}` document IDs must strictly match `YYYY-MM-DD-HH-<uid>-<allowedLevel>` (`isValidInsightId`), payloads must strictly contain `['text', 'level', 'station', 'createdAt']` with `text.size() <= 1200`, `station.size() <= 140`, allowed `level` enum, and `createdAt == request.time`. Updates and deletes are permanently denied (`false`).
+   - Publicly readable `/readings`; creates require exact allowed keys, strict bounds (`avgAqi` `0..1000`), and server timestamps (`request.time`).
+   - `/insights/{insightId}` document IDs must strictly match `YYYY-MM-DD-HH-<uid>-<allowedLevel>` (`isValidInsightId`), payloads must strictly contain `['text', 'level', 'station', 'createdAt']` with `text.size() <= 1200`, `station.size() <= 140`, allowed `level` enum, and `createdAt == request.time`. `list` is strictly restricted to `isAdmin()` for dashboard latest-insight inspection. Updates and deletes are permanently denied (`false`).
 5. **Admin-Authored Ads with Counter Integrity (`/ads/{adId}`)**:
-   - Only `active == true` ads or verified `isAdmin()` can be read/listed.
-   - Only `isAdmin()` can create ads (with `views == 0`, `clicks == 0`) or edit content without touching `views`/`clicks`.
-   - Public increments are restricted to either `views == existing.views + 1` or `clicks == existing.clicks + 1` on single fields only.
+   - `isAdmin()` recognizes designated admin UID `8uzyssTFm1cKuIdlZpYlH1xvMZC3` (and verified admin email / `/admins/{uid}` registry).
+   - Only `active == true` ads or `isAdmin()` can be read/listed.
+   - Only `isAdmin()` can create ads (requiring `partner`, `title`, `imageUrl`, `link`, `levels`, `active`, `views == 0`, `clicks == 0`, server timestamps) or update ad fields (`partner`, `title`, `imageUrl`, `link`, `levels`, `active`, `updatedAt`) while preserving `views`, `clicks`, and `createdAt` immutable.
+   - Public increments are restricted to `existing().active == true` and either `views == existing.views + 1` or `clicks == existing.clicks + 1` on single fields only. Deletes are permanently disabled (`false`); ads are deactivated via `active = false`.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads (Must All Fail with `PERMISSION_DENIED`)
 1. **Unauthenticated Read**: Anonymous client attempts `get /users/user_123`. -> Rejected by `isSignedIn()`.
@@ -26,6 +27,6 @@
 7. **Cache Shadow Field / Rapid Flood**: Client writes `/cache/latest` with extra field `hack: true` or within 5 minutes of `existing().updatedAt`. -> Rejected by `isValidAirCache` and 5-minute cooldown.
 8. **Orphaned Subcollection Write**: User attempts `create /users/user_123/dailyLogs/2026-12-06` before parent `/users/user_123` exists. -> Rejected by Master Gate `exists(...)`.
 9. **Client Timestamp Forgery**: Client submits `at`, `createdAt`, or `updatedAt` != `request.time`. -> Rejected by `== request.time`.
-10. **Reading Mutability Bypass**: Client attempts `update` or `delete` on `/readings/r1` or `/insights/2026-12-06-07-8540-Муу`. -> Rejected by `allow update, delete: if false`.
+10. **Reading Mutability Bypass**: Client attempts `update` or `delete` on `/readings/r1` or `/insights/2026-12-06-07-8540-Муу`, or non-admin attempts `list /insights`. -> Rejected by `allow update, delete: if false` and `allow list: if isAdmin()`.
 11. **Out-of-Bounds Reading / Insight**: Client submits `/readings/r1` with `avgAqi: 9999`, `/insights/invalid-id`, or `/insights/2026-12-06-07-8540-Муу` with >1200-char `text` or missing `station`. -> Rejected by `avgAqi <= 1000`, `isValidInsightId`, and `isValidInsight`.
-12. **Ad Counter Manipulation / Unauthorized Ad Create**: Non-admin creates `/ads/a1` or increments `views` by `+100`. -> Rejected by `isAdmin()` and `views == existing().views + 1`.
+12. **Ad Counter Manipulation / Ad Delete / Non-Admin Create**: Non-admin creates `/ads/a1`, admin tries to manually alter `views`/`clicks` or delete `/ads/a1`, or client increments `views` by `+100`. -> Rejected by `isAdmin()`, immutable `views`/`clicks`, `allow delete: if false`, and `views == existing().views + 1`.

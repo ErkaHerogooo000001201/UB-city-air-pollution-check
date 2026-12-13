@@ -227,26 +227,38 @@
     },
     "AdItem": {
       "title": "AdItem",
-      "description": "Promoted placement item with admin management and atomic view/click counters",
+      "description": "Promoted partner ad item with AQI level targeting, admin management, and atomic view/click counters",
       "type": "object",
       "properties": {
-        "title": {
+        "partner": {
           "type": "string",
           "minLength": 1,
           "maxLength": 120,
+          "description": "Partner / sponsor organization name"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140,
           "description": "Ad headline"
         },
-        "body": {
+        "imageUrl": {
           "type": "string",
           "minLength": 0,
-          "maxLength": 400,
-          "description": "Optional ad description"
+          "maxLength": 500,
+          "pattern": "^(https?://.*)?$",
+          "description": "Optional ad image URL (http or https)"
         },
-        "url": {
+        "link": {
           "type": "string",
           "minLength": 0,
-          "maxLength": 300,
-          "description": "Optional destination URL"
+          "maxLength": 500,
+          "pattern": "^(https?://.*)?$",
+          "description": "Optional destination URL (http or https)"
+        },
+        "levels": {
+          "type": "array",
+          "description": "Target AQI level labels (max 6 items from Сайн..Аюултай)"
         },
         "active": {
           "type": "boolean",
@@ -254,14 +266,35 @@
         },
         "views": {
           "type": "number",
-          "description": "Impression counter"
+          "description": "Impression counter (server-enforced read-only to admins)"
         },
         "clicks": {
           "type": "number",
-          "description": "Click counter"
+          "description": "Click counter (server-enforced read-only to admins)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server last update timestamp"
         }
       },
-      "required": ["title", "active", "views", "clicks"]
+      "required": [
+        "partner",
+        "title",
+        "imageUrl",
+        "link",
+        "levels",
+        "active",
+        "views",
+        "clicks",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {

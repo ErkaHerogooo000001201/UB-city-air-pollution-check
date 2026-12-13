@@ -43,9 +43,12 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'mozart51424@gmail.com'
-        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      return isSignedIn() && (
+        request.auth.uid == '8uzyssTFm1cKuIdlZpYlH1xvMZC3'
+        || (isVerifiedUser() && (
+          request.auth.token.email == 'mozart51424@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        ))
       );
     }
 
@@ -203,19 +206,58 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidAdLevels(levels) {
+      return levels is list
+        && levels.size() <= 6
+        && (levels.size() == 0 || (levels[0] is string && levels[0].size() <= 60))
+        && levels.hasOnly(['Сайн', 'Дунд', 'Мэдрэмтгий бүлэгт муу', 'Муу', 'Маш муу', 'Аюултай']);
+    }
+
     function isValidAd(data) {
-      return data.keys().hasAll(['title', 'active', 'views', 'clicks'])
-        && data.keys().hasOnly(['title', 'body', 'url', 'active', 'views', 'clicks', 'createdAt', 'updatedAt'])
+      return data.keys().hasAll([
+          'partner',
+          'title',
+          'imageUrl',
+          'link',
+          'levels',
+          'active',
+          'views',
+          'clicks',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'partner',
+          'title',
+          'imageUrl',
+          'link',
+          'levels',
+          'active',
+          'views',
+          'clicks',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.partner is string
+        && data.partner.size() >= 1
+        && data.partner.size() <= 120
         && data.title is string
         && data.title.size() >= 1
-        && data.title.size() <= 120
-        && (!('body' in data) || (data.body is string && data.body.size() <= 400))
-        && (!('url' in data) || (data.url is string && data.url.size() <= 300))
+        && data.title.size() <= 140
+        && data.imageUrl is string
+        && data.imageUrl.size() <= 500
+        && (data.imageUrl.size() == 0 || data.imageUrl.matches('^https?://.*$'))
+        && data.link is string
+        && data.link.size() <= 500
+        && (data.link.size() == 0 || data.link.matches('^https?://.*$'))
+        && isValidAdLevels(data.levels)
         && data.active is bool
         && data.views is number
         && data.views >= 0
         && data.clicks is number
-        && data.clicks >= 0;
+        && data.clicks >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
     }
 
     // === Admin Registry (read-only self lookup) ===
@@ -323,14 +365,14 @@ service cloud.firestore {
     // === Append-Only Per-Station AI Air Quality Insights (api/insight.js) ===
     match /insights/{insightId} {
       allow get: if isValidInsightId(insightId);
-      allow list: if false;
+      allow list: if isAdmin();
       allow create: if isValidInsightId(insightId)
         && isValidInsight(incoming())
         && incoming().createdAt == request.time;
       allow update, delete: if false;
     }
 
-    // === Admin-Managed Ads with Atomic +1 Counters ===
+    // === Admin-Managed Partner Ads with Atomic +1 Counters ===
     match /ads/{adId} {
       allow get: if isValidId(adId) && (existing().active == true || isAdmin());
       allow list: if existing().active == true || isAdmin();
@@ -338,15 +380,38 @@ service cloud.firestore {
         && isAdmin()
         && isValidAd(incoming())
         && incoming().views == 0
-        && incoming().clicks == 0;
+        && incoming().clicks == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
       allow update: if isValidId(adId)
         && isValidAd(incoming())
+        && incoming().createdAt == existing().createdAt
         && (
-          (isAdmin() && !incoming().diff(existing()).affectedKeys().hasAny(['views', 'clicks']))
-          || (incoming().diff(existing()).affectedKeys().hasOnly(['views'])
-              && incoming().views == existing().views + 1)
-          || (incoming().diff(existing()).affectedKeys().hasOnly(['clicks'])
-              && incoming().clicks == existing().clicks + 1)
+          (
+            isAdmin()
+            && incoming().views == existing().views
+            && incoming().clicks == existing().clicks
+            && incoming().updatedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'partner',
+              'title',
+              'imageUrl',
+              'link',
+              'levels',
+              'active',
+              'updatedAt'
+            ])
+          )
+          || (
+            existing().active == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['views'])
+            && incoming().views == existing().views + 1
+          )
+          || (
+            existing().active == true
+            && incoming().diff(existing()).affectedKeys().hasOnly(['clicks'])
+            && incoming().clicks == existing().clicks + 1
+          )
         );
       allow delete: if false;
     }
