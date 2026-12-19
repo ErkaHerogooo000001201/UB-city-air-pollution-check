@@ -19,6 +19,7 @@ import {
 import { AdminPage } from './components/AdminPage';
 import { AdviceView } from './components/AdviceView';
 import { AiChatView } from './components/AiChatView';
+import { InstallPwaButton } from './components/InstallPwaButton';
 import { LoginView } from './components/LoginView';
 import { MapView } from './components/MapView';
 import {
@@ -992,6 +993,8 @@ export default function App() {
                 )
               )}
             </button>
+
+            <InstallPwaButton />
 
             {user ? (
               <button
