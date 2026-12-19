@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ub-air-pwa-v1';
+const CACHE_NAME = 'ub-air-pwa-v2';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
