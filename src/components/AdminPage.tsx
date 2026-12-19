@@ -74,29 +74,59 @@ function formatRelativeAgo(ms: number | null): string {
   return `${diffDays} өдрийн өмнө`;
 }
 
-function mapFirebaseAuthError(error: unknown): string {
-  const raw = error instanceof Error ? error.message : String(error ?? '');
+function mapFirebaseAuthError(error: unknown): { message: string; isProviderDisabled?: boolean } {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+      ? error.code
+      : '';
+  const raw = `${code} ${error instanceof Error ? error.message : String(error ?? '')}`;
+  if (
+    raw.includes('auth/operation-not-allowed') ||
+    raw.includes('auth/password-login-disabled') ||
+    raw.includes('PASSWORD_LOGIN_DISABLED')
+  ) {
+    return {
+      isProviderDisabled: true,
+      message:
+        'Firebase Console дээр Email/Password нэвтрэлт идэвхгүй байна. Доорх "Google-ээр нэвтрэх" товчоор шууд нэвтэрнэ үү, эсвэл Firebase Console → Authentication → Sign-in method хэсгээс Email/Password-ийг асаана уу.',
+    };
+  }
   if (
     raw.includes('auth/invalid-credential') ||
     raw.includes('auth/wrong-password') ||
     raw.includes('auth/user-not-found')
   ) {
-    return 'Имэйл эсвэл нууц үг буруу байна.';
+    return { message: 'Имэйл эсвэл нууц үг буруу байна.' };
   }
   if (raw.includes('auth/invalid-email')) {
-    return 'Имэйл хаягийн хэлбэр буруу байна.';
+    return { message: 'Имэйл хаягийн хэлбэр буруу байна.' };
   }
   if (raw.includes('auth/too-many-requests')) {
-    return 'Хэт олон удаа буруу оролдлого хийсэн тул түр хүлээгээд дахин оролдоно уу.';
-  }
-  if (raw.includes('auth/operation-not-allowed')) {
-    return 'Firebase Console дээр Email/Password нэвтрэлтийг идэвхжүүлээгүй байна.';
+    return {
+      message: 'Хэт олон удаа буруу оролдлого хийсэн тул түр хүлээгээд дахин оролдоно уу.',
+    };
   }
   if (raw.includes('auth/user-disabled')) {
-    return 'Энэ бүртгэл түр хаагдсан байна.';
+    return { message: 'Энэ бүртгэл түр хаагдсан байна.' };
   }
-  return 'Нэвтэрч чадсангүй. Имэйл, нууц үгээ шалгаад дахин оролдоно уу.';
+  if (raw.includes('auth/unauthorized-domain')) {
+    return {
+      message:
+        'Энэ домэйн Firebase Authentication → Settings → Authorized domains жагсаалтад бүртгэгдээгүй байна.',
+    };
+  }
+  if (raw.includes('auth/network-request-failed')) {
+    return { message: 'Сүлжээний алдаа гарлаа. Интернэт холболтоо шалгаад дахин оролдоно уу.' };
+  }
+  return {
+    message: code
+      ? `Нэвтэрч чадсангүй (${code}). Имэйл, нууц үгээ шалгаад дахин оролдоно уу.`
+      : 'Нэвтэрч чадсангүй. Имэйл, нууц үгээ шалгаад дахин оролдоно уу.',
+  };
 }
+
+const FIREBASE_AUTH_PROVIDERS_URL =
+  'https://console.firebase.google.com/project/shaped-flow-4xq1s/authentication/providers';
 
 const EMPTY_AD_FORM: AdDraftPayload = {
   partner: '',
@@ -112,6 +142,9 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
     user,
     authReady,
     isSigningIn,
+    authError,
+    clearAuthError,
+    signInWithGoogle,
     signInWithEmail,
     signOutUser,
     checkIsAdmin,
@@ -132,6 +165,7 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [isPasswordDisabled, setIsPasswordDisabled] = useState(false);
 
   // Dashboard & Ads data state
   const [snapshot, setSnapshot] = useState<AdminDashboardSnapshot | null>(null);
@@ -206,6 +240,8 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
   const handleLoginSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setLoginError(null);
+    setIsPasswordDisabled(false);
+    clearAuthError();
     const trimmedEmail = email.trim();
     if (!trimmedEmail || !password) {
       setLoginError('Имэйл болон нууц үгээ бүрэн оруулна уу.');
@@ -215,8 +251,17 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
       await signInWithEmail(trimmedEmail, password);
       setPassword('');
     } catch (err) {
-      setLoginError(mapFirebaseAuthError(err));
+      const mapped = mapFirebaseAuthError(err);
+      setIsPasswordDisabled(Boolean(mapped.isProviderDisabled));
+      setLoginError(mapped.message);
     }
+  };
+
+  const handleGoogleAdminLogin = async () => {
+    setLoginError(null);
+    setIsPasswordDisabled(false);
+    clearAuthError();
+    await signInWithGoogle();
   };
 
   // Sort strictly by CTR (clicks / views %) descending, tie-break by clicks then views
@@ -433,12 +478,23 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
               </div>
             </div>
 
-            {loginError && (
+            {(loginError || authError) && (
               <div
                 role="alert"
-                className="rounded-xl bg-aqi-unhealthy/12 border border-hot-coral/45 px-3 py-2 text-xs text-neon-magenta-text"
+                className="rounded-xl bg-aqi-unhealthy/12 border border-hot-coral/45 px-3 py-2.5 text-xs text-neon-magenta-text space-y-1.5 leading-relaxed"
               >
-                {loginError}
+                <p>{loginError ?? authError}</p>
+                {isPasswordDisabled && (
+                  <a
+                    href={FIREBASE_AUTH_PROVIDERS_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold underline text-electric-cyan-text"
+                  >
+                    <span>Firebase Sign-in method нээх</span>
+                    <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                  </a>
+                )}
               </div>
             )}
 
@@ -451,6 +507,43 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
               <span>{isSigningIn ? 'Нэвтэрч байна...' : 'Нэвтрэх'}</span>
             </button>
           </form>
+
+          <div className="flex items-center gap-3 text-[11px] text-on-surface-variant">
+            <span className="flex-1 h-px bg-outline-variant/60" />
+            <span>эсвэл</span>
+            <span className="flex-1 h-px bg-outline-variant/60" />
+          </div>
+
+          <button
+            type="button"
+            disabled={isSigningIn}
+            onClick={() => void handleGoogleAdminLogin()}
+            className="w-full py-2.5 px-4 rounded-xl border border-outline-variant bg-surface-container text-sm font-semibold text-on-surface hover:border-electric-cyan/60 active:scale-[0.99] transition-all cursor-pointer disabled:opacity-60 flex items-center justify-center gap-2"
+          >
+            <svg
+              className="w-4 h-4 shrink-0"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+            >
+              <path
+                fill="#4285F4"
+                d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+              />
+              <path
+                fill="#34A853"
+                d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+              />
+              <path
+                fill="#FBBC05"
+                d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l3.66-2.84z"
+              />
+              <path
+                fill="#EA4335"
+                d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+              />
+            </svg>
+            <span>Google-ээр нэвтрэх</span>
+          </button>
 
           <div className="pt-2 border-t border-outline-variant/45 text-center">
             <button

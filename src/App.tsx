@@ -19,6 +19,7 @@ import {
 import { AdminPage } from './components/AdminPage';
 import { AdviceView } from './components/AdviceView';
 import { AiChatView } from './components/AiChatView';
+import { LoginView } from './components/LoginView';
 import { MapView } from './components/MapView';
 import {
   AlertPrefs,
@@ -65,6 +66,7 @@ const THEME_STORAGE_KEY = 'ub_air_color_theme_v1';
 const LAST_DATE_STORAGE_KEY = 'ub_air_last_date_v1';
 const SAVED_STATIONS_STORAGE_KEY = 'ub_air_saved_stations_v1';
 const ALERT_PREFS_STORAGE_KEY = 'ub_air_alert_prefs_v1';
+const VISITOR_MODE_STORAGE_KEY = 'ub_air_visitor_mode_v1';
 
 const DEFAULT_SAVED_STATIONS = ['sukhbaatar_duureg', 'zaisan_hill', 'bayanzurkh_duureg'];
 
@@ -97,12 +99,35 @@ export default function App() {
     user,
     authReady,
     profileReadyUid,
-    isSigningIn,
-    signInWithGoogle,
     loadOrInitUserProfile,
     updateUserProfileFields,
     loadRecentReadings24h,
   } = useFirebase();
+
+  const [hasEnteredAsVisitor, setHasEnteredAsVisitor] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(VISITOR_MODE_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [isLoginViewOpen, setIsLoginViewOpen] = useState<boolean>(false);
+
+  const handleContinueAsVisitor = useCallback(() => {
+    setHasEnteredAsVisitor(true);
+    setIsLoginViewOpen(false);
+    try {
+      localStorage.setItem(VISITOR_MODE_STORAGE_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) {
+      setIsLoginViewOpen(false);
+    }
+  }, [user]);
 
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() =>
     typeof window !== 'undefined' && window.location.hash.startsWith('#/admin')
@@ -860,6 +885,16 @@ export default function App() {
     );
   }
 
+  // Show LoginView immediately on first entry (before medical modal or dashboard)
+  if ((!user && !hasEnteredAsVisitor) || (!user && isLoginViewOpen)) {
+    return (
+      <LoginView
+        previewStation={selectedStation}
+        onContinueAsVisitor={handleContinueAsVisitor}
+      />
+    );
+  }
+
   if (!selectedStation) return null;
 
   return (
@@ -974,16 +1009,13 @@ export default function App() {
             ) : (
               <button
                 type="button"
-                disabled={isSigningIn}
-                aria-label="Google-ээр нэвтрэх"
-                title="Google-ээр нэвтэрч үүлэнд хадгалах"
-                onClick={() => void signInWithGoogle()}
-                className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg bg-electric-cyan/15 border border-electric-cyan/45 text-electric-cyan-text text-xs font-bold hover:bg-electric-cyan/25 active:scale-95 transition-all cursor-pointer disabled:opacity-50 ml-0.5 whitespace-nowrap"
+                aria-label="Нэвтрэх цонх нээх"
+                title="Нэвтэрч үүлэнд хадгалах"
+                onClick={() => setIsLoginViewOpen(true)}
+                className="flex items-center gap-1.5 h-9 px-2.5 rounded-lg bg-electric-cyan/15 border border-electric-cyan/45 text-electric-cyan-text text-xs font-bold hover:bg-electric-cyan/25 active:scale-95 transition-all cursor-pointer ml-0.5 whitespace-nowrap"
               >
                 <LogIn className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span className="hidden sm:inline">
-                  {isSigningIn ? 'Нэвтэрч...' : 'Нэвтрэх'}
-                </span>
+                <span className="hidden sm:inline">Нэвтрэх</span>
               </button>
             )}
           </div>
