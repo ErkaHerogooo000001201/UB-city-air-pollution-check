@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ub-air-pwa-v2';
+const CACHE_NAME = 'ub-air-pwa-v3';
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -66,5 +66,67 @@ self.addEventListener('fetch', (event) => {
         return response;
       })
       .catch(() => caches.match(request))
+  );
+});
+
+self.addEventListener('push', (event) => {
+  let title = 'Агаар';
+  let body = 'Агаарын чанарын шинэ мэдэгдэл';
+  let url = '/';
+
+  if (event.data) {
+    try {
+      const data = event.data.json();
+      if (data && typeof data === 'object') {
+        if (typeof data.title === 'string' && data.title.trim()) {
+          title = data.title.trim();
+        }
+        if (typeof data.body === 'string' && data.body.trim()) {
+          body = data.body.trim();
+        }
+        if (typeof data.url === 'string' && data.url.startsWith('/') && !data.url.startsWith('//')) {
+          url = data.url;
+        }
+      }
+    } catch {
+      const text = event.data.text();
+      if (text && text.trim()) {
+        body = text.trim();
+      }
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      icon: '/icon-512.png',
+      data: { url },
+    })
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const rawUrl =
+    event.notification.data && typeof event.notification.data.url === 'string'
+      ? event.notification.data.url
+      : '/';
+  const targetUrl = rawUrl.startsWith('/') && !rawUrl.startsWith('//') ? rawUrl : '/';
+
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ('focus' in client && client.url.startsWith(self.location.origin)) {
+          if ('navigate' in client) {
+            return client.navigate(targetUrl).then((navigated) => (navigated ? navigated.focus() : undefined));
+          }
+          return client.focus();
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
+    })
   );
 });

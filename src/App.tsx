@@ -1147,6 +1147,8 @@ export default function App() {
       <NotificationsModal
         isOpen={isNotificationsOpen}
         stations={stations}
+        waqiStations={waqiStations}
+        activeInsightUid={activeInsightUid}
         alertPrefs={alertPrefs}
         medicalConditions={medicalConditions}
         notificationPermission={notificationPermission}

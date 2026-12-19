@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext';
 import type { AppNotificationItem, BrowserNotificationStatus } from '../utils/notifications';
+import { PushAlertButton } from './PushAlertButton';
 import {
   COLOR_THEMES,
   ColorThemeId,
@@ -34,6 +35,7 @@ import {
   getAqiTier,
   predictUnrecordedPlace,
   scoreStationMatch,
+  type AirApiStationSummary,
 } from '../data/airQuality';
 
 export interface AlertPrefs {
@@ -469,6 +471,8 @@ export function StationModal({
 interface NotificationsModalProps {
   isOpen: boolean;
   stations: Station[];
+  waqiStations: AirApiStationSummary[];
+  activeInsightUid: string | null;
   alertPrefs: AlertPrefs;
   medicalConditions: MedicalConditionId[];
   notificationPermission: BrowserNotificationStatus;
@@ -484,6 +488,8 @@ interface NotificationsModalProps {
 export function NotificationsModal({
   isOpen,
   stations,
+  waqiStations,
+  activeInsightUid,
   alertPrefs,
   medicalConditions,
   notificationPermission,
@@ -607,6 +613,11 @@ export function NotificationsModal({
                 {permBadge.label}
               </span>
             </div>
+
+            <PushAlertButton
+              waqiStations={waqiStations}
+              activeInsightUid={activeInsightUid}
+            />
 
             <div className="flex flex-wrap items-center gap-2">
               {notificationPermission !== 'granted' && notificationPermission !== 'unsupported' && (

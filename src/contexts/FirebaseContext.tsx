@@ -8,15 +8,20 @@ import {
 } from 'react';
 import {
   GoogleAuthProvider,
+  createUserWithEmailAndPassword,
   onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
+  updateProfile,
   type User,
 } from 'firebase/auth';
 import {
   Timestamp,
   collection,
+  deleteDoc,
   doc,
   getCountFromServer,
   getDoc,
@@ -47,6 +52,18 @@ export const AQI_LEVEL_OPTIONS = [
 ] as const;
 
 export type InsightLevelName = (typeof AQI_LEVEL_OPTIONS)[number]['value'];
+
+export const PRODUCT_CATEGORIES = [
+  'Маск',
+  'Агаар цэвэршүүлэгч',
+  'Шүүлтүүр',
+  'Хэмжигч',
+  'Бусад',
+] as const;
+
+export type ProductCategory = (typeof PRODUCT_CATEGORIES)[number];
+
+const ALLOWED_PRODUCT_CATEGORY_SET = new Set<string>(PRODUCT_CATEGORIES);
 
 const ALLOWED_AQI_LEVEL_SET = new Set<string>(AQI_LEVEL_OPTIONS.map((o) => o.value));
 
@@ -129,6 +146,31 @@ export interface AdDraftPayload {
   imageUrl: string;
   link: string;
   levels: InsightLevelName[];
+  active: boolean;
+}
+
+export interface ProductItem {
+  id: string;
+  name: string;
+  category: ProductCategory;
+  price: number;
+  stock: number;
+  imageUrl: string;
+  link: string;
+  description: string;
+  active: boolean;
+  createdAtMs: number;
+  updatedAtMs: number;
+}
+
+export interface ProductDraftPayload {
+  name: string;
+  category: ProductCategory;
+  price: number;
+  stock: number;
+  imageUrl: string;
+  link: string;
+  description: string;
   active: boolean;
 }
 
@@ -290,6 +332,47 @@ function normalizeAdDraft(payload: AdDraftPayload): AdDraftPayload {
   };
 }
 
+function sanitizeProductCategory(raw: unknown): ProductCategory {
+  if (typeof raw === 'string' && ALLOWED_PRODUCT_CATEGORY_SET.has(raw)) {
+    return raw as ProductCategory;
+  }
+  return 'Бусад';
+}
+
+function sanitizeNonNegInt(raw: unknown, max: number): number {
+  const num = typeof raw === 'number' && Number.isFinite(raw) ? Math.round(raw) : 0;
+  return Math.max(0, Math.min(max, num));
+}
+
+function normalizeProductDoc(id: string, raw: Record<string, unknown>): ProductItem {
+  return {
+    id,
+    name: typeof raw.name === 'string' ? raw.name.trim() : '',
+    category: sanitizeProductCategory(raw.category),
+    price: sanitizeNonNegInt(raw.price, 100000000),
+    stock: sanitizeNonNegInt(raw.stock, 1000000),
+    imageUrl: sanitizeAdUrl(raw.imageUrl),
+    link: sanitizeAdUrl(raw.link),
+    description: typeof raw.description === 'string' ? raw.description.trim().slice(0, 800) : '',
+    active: Boolean(raw.active),
+    createdAtMs: timestampToMs(raw.createdAt),
+    updatedAtMs: timestampToMs(raw.updatedAt),
+  };
+}
+
+function normalizeProductDraft(payload: ProductDraftPayload): ProductDraftPayload {
+  return {
+    name: payload.name.trim().slice(0, 140),
+    category: sanitizeProductCategory(payload.category),
+    price: sanitizeNonNegInt(payload.price, 100000000),
+    stock: sanitizeNonNegInt(payload.stock, 1000000),
+    imageUrl: sanitizeAdUrl(payload.imageUrl),
+    link: sanitizeAdUrl(payload.link),
+    description: payload.description.trim().slice(0, 800),
+    active: Boolean(payload.active),
+  };
+}
+
 interface FirebaseContextValue {
   user: User | null;
   authReady: boolean;
@@ -299,6 +382,9 @@ interface FirebaseContextValue {
   clearAuthError: () => void;
   signInWithGoogle: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
+  signUpWithEmail: (email: string, password: string, displayName?: string) => Promise<User>;
+  resendVerificationEmail: () => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
   signOutUser: () => Promise<void>;
   checkIsAdmin: (targetUser: User | null) => Promise<boolean>;
   loadOrInitUserProfile: (
@@ -321,6 +407,11 @@ interface FirebaseContextValue {
   createAdAdmin: (payload: AdDraftPayload) => Promise<string>;
   updateAdAdmin: (adId: string, payload: AdDraftPayload) => Promise<void>;
   setAdActiveAdmin: (adId: string, active: boolean) => Promise<void>;
+  loadAllProductsAdmin: () => Promise<ProductItem[]>;
+  createProductAdmin: (payload: ProductDraftPayload) => Promise<string>;
+  updateProductAdmin: (productId: string, payload: ProductDraftPayload) => Promise<void>;
+  setProductActiveAdmin: (productId: string, active: boolean) => Promise<void>;
+  deleteProductAdmin: (productId: string) => Promise<void>;
   loadActiveAdsPublic: () => Promise<AdItem[]>;
   trackAdView: (adId: string) => Promise<void>;
   trackAdClick: (adId: string) => Promise<void>;
@@ -369,6 +460,42 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     } finally {
       setIsSigningIn(false);
     }
+  }, []);
+
+  const signUpWithEmail = useCallback(
+    async (email: string, password: string, displayName?: string): Promise<User> => {
+      setIsSigningIn(true);
+      setAuthError(null);
+      try {
+        const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        const cleanName = (displayName ?? '').trim().slice(0, 100);
+        if (cleanName) {
+          try {
+            await updateProfile(cred.user, { displayName: cleanName });
+          } catch {
+            // Non-blocking profile update
+          }
+        }
+        try {
+          await sendEmailVerification(cred.user);
+        } catch {
+          // Non-blocking verification email send
+        }
+        return cred.user;
+      } finally {
+        setIsSigningIn(false);
+      }
+    },
+    []
+  );
+
+  const resendVerificationEmail = useCallback(async () => {
+    if (!auth.currentUser) return;
+    await sendEmailVerification(auth.currentUser);
+  }, []);
+
+  const sendPasswordReset = useCallback(async (email: string) => {
+    await sendPasswordResetEmail(auth, email.trim());
   }, []);
 
   const signOutUser = useCallback(async () => {
@@ -750,6 +877,80 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const loadAllProductsAdmin = useCallback(async (): Promise<ProductItem[]> => {
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'products'), orderBy('updatedAt', 'desc'), limit(200))
+      );
+      return snap.docs.map((d) => normalizeProductDoc(d.id, d.data() as Record<string, unknown>));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, 'products');
+    }
+  }, []);
+
+  const createProductAdmin = useCallback(async (payload: ProductDraftPayload): Promise<string> => {
+    const clean = normalizeProductDraft(payload);
+    if (!clean.name) {
+      throw new Error('Бүтээгдэхүүний нэр заавал бөглөнө үү.');
+    }
+    const newRef = doc(collection(db, 'products'));
+    try {
+      await setDoc(newRef, {
+        ...clean,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      return newRef.id;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, `products/${newRef.id}`);
+    }
+  }, []);
+
+  const updateProductAdmin = useCallback(
+    async (productId: string, payload: ProductDraftPayload): Promise<void> => {
+      if (!VALID_ID_REGEX.test(productId)) {
+        throw new Error('Бүтээгдэхүүний ID буруу байна.');
+      }
+      const clean = normalizeProductDraft(payload);
+      if (!clean.name) {
+        throw new Error('Бүтээгдэхүүний нэр заавал бөглөнө үү.');
+      }
+      try {
+        await updateDoc(doc(db, 'products', productId), {
+          ...clean,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `products/${productId}`);
+      }
+    },
+    []
+  );
+
+  const setProductActiveAdmin = useCallback(
+    async (productId: string, active: boolean): Promise<void> => {
+      if (!VALID_ID_REGEX.test(productId)) return;
+      try {
+        await updateDoc(doc(db, 'products', productId), {
+          active,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `products/${productId}`);
+      }
+    },
+    []
+  );
+
+  const deleteProductAdmin = useCallback(async (productId: string): Promise<void> => {
+    if (!VALID_ID_REGEX.test(productId)) return;
+    try {
+      await deleteDoc(doc(db, 'products', productId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `products/${productId}`);
+    }
+  }, []);
+
   const loadActiveAdsPublic = useCallback(async (): Promise<AdItem[]> => {
     try {
       const snap = await getDocs(
@@ -798,6 +999,9 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         clearAuthError: () => setAuthError(null),
         signInWithGoogle,
         signInWithEmail,
+        signUpWithEmail,
+        resendVerificationEmail,
+        sendPasswordReset,
         signOutUser,
         checkIsAdmin,
         loadOrInitUserProfile,
@@ -810,6 +1014,11 @@ export function FirebaseProvider({ children }: { children: ReactNode }) {
         createAdAdmin,
         updateAdAdmin,
         setAdActiveAdmin,
+        loadAllProductsAdmin,
+        createProductAdmin,
+        updateProductAdmin,
+        setProductActiveAdmin,
+        deleteProductAdmin,
         loadActiveAdsPublic,
         trackAdView,
         trackAdClick,

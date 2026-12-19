@@ -260,6 +260,102 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidPushSubKeys(keys) {
+      return keys is map
+        && keys.keys().hasAll(['p256dh', 'auth'])
+        && keys.keys().hasOnly(['p256dh', 'auth'])
+        && keys.p256dh is string
+        && keys.p256dh.size() >= 1
+        && keys.p256dh.size() <= 300
+        && keys.auth is string
+        && keys.auth.size() >= 1
+        && keys.auth.size() <= 300;
+    }
+
+    function isValidPushSub(data) {
+      return data.keys().hasAll(['endpoint', 'keys', 'createdAt'])
+        && data.keys().hasOnly(['endpoint', 'keys', 'createdAt', 'station'])
+        && data.endpoint is string
+        && data.endpoint.size() >= 10
+        && data.endpoint.size() <= 1000
+        && data.endpoint.matches('^https://.*$')
+        && isValidPushSubKeys(data.keys)
+        && data.createdAt is timestamp
+        && (
+          !('station' in data)
+          || (
+            data.station is string
+            && data.station.size() >= 1
+            && data.station.size() <= 64
+            && data.station.matches('^[a-zA-Z0-9_\\-]+$')
+          )
+        );
+    }
+
+    function isValidAlertState(data) {
+      return data.keys().hasAll(['lastLevel', 'lastSentAt', 'sent'])
+        && data.keys().hasOnly(['lastLevel', 'lastSentAt', 'sent'])
+        && data.lastLevel is string
+        && data.lastLevel.size() >= 1
+        && data.lastLevel.size() <= 60
+        && data.lastLevel in ['Сайн', 'Дунд', 'Мэдрэмтгий бүлэгт муу', 'Муу', 'Маш муу', 'Аюултай']
+        && data.lastSentAt is timestamp
+        && data.sent is number
+        && data.sent >= 0
+        && data.sent <= 1000000;
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'name',
+          'category',
+          'price',
+          'stock',
+          'imageUrl',
+          'link',
+          'description',
+          'active',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name',
+          'category',
+          'price',
+          'stock',
+          'imageUrl',
+          'link',
+          'description',
+          'active',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 140
+        && data.category is string
+        && data.category.size() >= 1
+        && data.category.size() <= 60
+        && data.category in ['Маск', 'Агаар цэвэршүүлэгч', 'Шүүлтүүр', 'Хэмжигч', 'Бусад']
+        && data.price is number
+        && data.price >= 0
+        && data.price <= 100000000
+        && data.stock is number
+        && data.stock >= 0
+        && data.stock <= 1000000
+        && data.imageUrl is string
+        && data.imageUrl.size() <= 500
+        && (data.imageUrl.size() == 0 || data.imageUrl.matches('^https?://.*$'))
+        && data.link is string
+        && data.link.size() <= 500
+        && (data.link.size() == 0 || data.link.matches('^https?://.*$'))
+        && data.description is string
+        && data.description.size() <= 800
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // === Admin Registry (read-only self lookup) ===
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isVerifiedUser() && request.auth.uid == adminId;
@@ -414,6 +510,63 @@ service cloud.firestore {
           )
         );
       allow delete: if false;
+    }
+
+    // === Web Push Subscriptions (api/alert.js + browser PushManager) ===
+    match /pushSubs/{subId} {
+      allow get: if isValidId(subId);
+      allow list: if true;
+      allow create: if isValidId(subId)
+        && isValidPushSub(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(subId);
+    }
+
+    // === Alert Dispatch Cooldown State (alerts/state) ===
+    match /alerts/{alertId} {
+      allow get: if alertId == 'state';
+      allow list: if false;
+      allow create: if alertId == 'state'
+        && isValidAlertState(incoming())
+        && incoming().lastSentAt == request.time;
+      allow update: if alertId == 'state'
+        && isValidAlertState(incoming())
+        && incoming().lastSentAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'lastLevel',
+          'lastSentAt',
+          'sent'
+        ]);
+      allow delete: if false;
+    }
+
+    // === Admin-Only Product Catalog (Separate Admin Site) ===
+    match /products/{productId} {
+      allow get: if isValidId(productId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(productId)
+        && isAdmin()
+        && isValidProduct(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId)
+        && isAdmin()
+        && isValidProduct(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'category',
+          'price',
+          'stock',
+          'imageUrl',
+          'link',
+          'description',
+          'active',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(productId) && isAdmin();
     }
   }
 }

@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import type { Request, Response } from 'express';
 import airHandler from './api/air.js';
+import alertHandler from './api/alert.js';
 import insightHandler from './api/insight.js';
 import liveAqiHandler from './api/live-aqi.js';
 import aiStatusHandler from './api/ai/status.js';
@@ -25,6 +26,10 @@ app.all('/api/ai/status', (req: Request, res: Response) => {
 
 app.all('/api/air', (req: Request, res: Response) => {
   void airHandler(req, res);
+});
+
+app.all('/api/alert', (req: Request, res: Response) => {
+  void alertHandler(req, res);
 });
 
 app.all('/api/insight', (req: Request, res: Response) => {
@@ -53,12 +58,41 @@ async function startServer() {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
-      appType: 'spa',
+      appType: 'mpa',
+    });
+    app.get(['/admin', '/admin/'], async (req: Request, res: Response, next) => {
+      try {
+        const adminHtmlPath = path.resolve(__dirname, 'admin.html');
+        const template = fs.readFileSync(adminHtmlPath, 'utf-8');
+        const html = await vite.transformIndexHtml(req.originalUrl, template);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
+      } catch (err) {
+        next(err);
+      }
     });
     app.use(vite.middlewares);
+    app.get('*', async (req: Request, res: Response, next) => {
+      if (req.path.startsWith('/api')) return next();
+      try {
+        const indexHtmlPath = path.resolve(__dirname, 'index.html');
+        const template = fs.readFileSync(indexHtmlPath, 'utf-8');
+        const html = await vite.transformIndexHtml(req.originalUrl, template);
+        res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
+      } catch (err) {
+        next(err);
+      }
+    });
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
+    app.get(['/admin', '/admin/'], (_req: Request, res: Response) => {
+      const adminFile = path.join(distPath, 'admin.html');
+      if (fs.existsSync(adminFile)) {
+        res.sendFile(adminFile);
+      } else {
+        res.status(404).send('Admin build not found');
+      }
+    });
     app.get('*', (_req: Request, res: Response) => {
       const indexFile = path.join(distPath, 'index.html');
       if (fs.existsSync(indexFile)) {
